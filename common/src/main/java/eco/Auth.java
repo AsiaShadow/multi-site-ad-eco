@@ -1,0 +1,80 @@
+package eco;
+
+import jakarta.servlet.*;
+import jakarta.servlet.annotation.*;
+import jakarta.servlet.http.*;
+import java.io.*;
+import java.util.*;
+import static eco.Util.*;
+import static eco.ApiError.*;
+
+@WebFilter("/api/*")
+public class Auth implements Filter {
+    public static long id(HttpServletRequest req){
+        var s=req.getSession(false);
+        return s!=null && s.getAttribute("uid") instanceof Long x?x:0;
+    }
+    public static String role(HttpServletRequest req){
+        return id(req)>0?String.valueOf(req.getSession().getAttribute("role")):"";
+    }
+    static String cookie(HttpServletRequest req){
+        if(req.getCookies()!=null)for(var c:req.getCookies())if(c.getName().equals("device_"+Db.site))return c.getValue();
+        return null;
+    }
+    static void device(HttpServletResponse res,String value){
+        var c=new Cookie("device_"+Db.site,value==null?"":value);
+        c.setHttpOnly(true);c.setSecure(Db.origin.startsWith("https:"));c.setPath("/"+Db.site);
+        c.setAttribute("SameSite","Lax");c.setMaxAge(value==null?0:1209600);res.addCookie(c);
+    }
+    static void forget(Dao dao,HttpServletRequest req,HttpServletResponse res)throws Exception{
+        var old=cookie(req);
+        if(old!=null)dao.update("DELETE FROM devices WHERE token=?",digest(old));
+        device(res,null);
+        if(req.getSession(false)!=null)req.getSession().invalidate();
+    }
+    static void login(Dao d,Map<String,Object> u,boolean remember,boolean auto,HttpServletRequest req,HttpServletResponse res)throws Exception{
+        forget(d,req,res);
+        var s=req.getSession(true);req.changeSessionId();
+        s.setAttribute("uid",num(u,"id"));s.setAttribute("role",str(u,"role"));
+        if(remember||auto){
+            var raw=token();
+            d.update("INSERT INTO devices VALUES(?,?,?,NOW()+INTERVAL 14 DAY)",digest(raw),id(req),auto?1:0);
+            device(res,raw);
+        }
+    }
+    static boolean resume(HttpServletRequest req,HttpServletResponse res,boolean explicit)throws Exception{
+        String raw=cookie(req);if(raw==null)return false;
+        try(var d=new Dao()){
+            d.begin();
+            var u=d.one("SELECT u.id,u.role,d.auto_login FROM devices d JOIN users u ON d.uid=u.id WHERE token=? AND expires>NOW() FOR UPDATE",digest(raw));
+            if(u==null)return false;
+            boolean auto=num(u,"auto_login")==1;
+            if(!auto&&!explicit)return false;
+            login(d,u,true,auto,req,res);d.commit();return true;
+        }
+    }
+    public void doFilter(ServletRequest a, ServletResponse b, FilterChain chain)throws IOException,ServletException{
+        var r=(HttpServletRequest)a;var res=(HttpServletResponse)b;
+        r.setCharacterEncoding("UTF-8");res.setCharacterEncoding("UTF-8");
+        res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Cache-Control","no-store");
+        try{
+            if(!"GET".equals(r.getMethod())){
+                String origin=r.getHeader("Origin");
+                permit(origin==null||origin.equals(Db.origin));
+                permit(!"cross-site".equals(r.getHeader("Sec-Fetch-Site")));
+                if(r.getContentLengthLong()>0 && !Objects.toString(r.getContentType(),"").startsWith("application/json"))
+                    throw new ApiError(415,"请使用 JSON 请求");
+            }
+            if(id(r)==0 && !r.getRequestURI().endsWith("/logout"))resume(r,res,false);
+            chain.doFilter(a,b);
+        }catch(ApiError ex){fail(res,ex.code,ex.getMessage());}
+        catch(IllegalArgumentException|com.fasterxml.jackson.core.JsonProcessingException ex){fail(res,400,"数据格式有误");}
+        catch(Exception ex){
+            r.getServletContext().log("API "+r.getRequestURI(),ex);
+            fail(res,500,"服务暂时不可用，请稍后重试");
+        }
+    }
+    static void fail(HttpServletResponse res,int code,String msg)throws IOException{
+        if(!res.isCommitted()){res.resetBuffer();res.setStatus(code);Json.send(res,Map.of("error",msg));}
+    }
+}

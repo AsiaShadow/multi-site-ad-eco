@@ -1,0 +1,15 @@
+{
+  "name": "multi-site-ad-eco",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node tools/launcher.mjs start",
+    "stop": "node tools/launcher.mjs stop",
+    "test": "node tools/check.mjs full",
+    "build": "node tools/launcher.mjs build",
+    "center": "node tools/launcher.mjs center"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
