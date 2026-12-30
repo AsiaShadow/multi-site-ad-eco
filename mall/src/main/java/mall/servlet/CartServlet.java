@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import mall.dao.CartDao;
+import mall.dao.ProductDao;
+import mall.model.Product;
 import mall.util.Maps;
 
 import java.io.IOException;
@@ -16,6 +18,7 @@ import java.util.Map;
 @WebServlet(urlPatterns = {"/api/local/cart", "/api/local/cart/*"})
 public class CartServlet extends HttpServlet {
     private final CartDao cartDao = new CartDao();
+    private final ProductDao productDao = new ProductDao();
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -44,6 +47,19 @@ public class CartServlet extends HttpServlet {
         }
         try (Connection conn = eco.Db.open()) {
             Map<String, Object> body = eco.Json.read(req);
+            if("/simulate".equals(req.getPathInfo())){
+                conn.setAutoCommit(false);
+                try{
+                    cartDao.simulateCheckout(conn,userId,body.get("items"));
+                    var summary=buildCartSummary(conn,userId);
+                    conn.commit();
+                    eco.Json.send(resp,Maps.ok(summary));
+                }catch(IllegalArgumentException ex){
+                    conn.rollback();
+                    Maps.sendError(resp,409,ex.getMessage());
+                }
+                return;
+            }
             long productId = Maps.lng(body, "productId", -1);
             String specLabel = Maps.str(body, "specLabel", "默认规格");
             int qty = Maps.integer(body, "quantity", 1);
@@ -51,8 +67,27 @@ public class CartServlet extends HttpServlet {
                 Maps.sendError(resp, 400, "缺少商品编号");
                 return;
             }
-            cartDao.addOrIncrement(conn, userId, productId, specLabel, qty);
+            Product p = productDao.findById(conn, productId);
+            if (p == null) {
+                Maps.sendError(resp, 404, "商品不存在");
+                return;
+            }
+            if (!"ON_SALE".equals(p.status)) {
+                Maps.sendError(resp, 400, "该商品已下架，暂不可加入购物袋");
+                return;
+            }
+            if (p.stock <= 0) {
+                Maps.sendError(resp, 400, "该商品暂时缺货");
+                return;
+            }
+            conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            conn.setAutoCommit(false);
+            cartDao.addOrIncrement(conn, userId, productId, specLabel, Math.max(1,qty));
+            cartDao.validateStock(conn,userId,productId);
+            conn.commit();
             eco.Json.send(resp, Maps.ok(buildCartSummary(conn, userId)));
+        } catch (IllegalArgumentException e) {
+            Maps.sendError(resp,400,e.getMessage());
         } catch (Exception e) {
             Maps.sendError(resp, 500, "加入购物袋失败: " + e.getMessage());
         }
@@ -73,8 +108,13 @@ public class CartServlet extends HttpServlet {
         try (Connection conn = eco.Db.open()) {
             Map<String, Object> body = eco.Json.read(req);
             int qty = Maps.integer(body, "quantity", 1);
+            conn.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            conn.setAutoCommit(false);
             cartDao.updateQuantity(conn, userId, cartId, qty);
+            conn.commit();
             eco.Json.send(resp, Maps.ok(buildCartSummary(conn, userId)));
+        } catch (IllegalArgumentException e) {
+            Maps.sendError(resp,400,e.getMessage());
         } catch (Exception e) {
             Maps.sendError(resp, 500, "更新购物袋失败: " + e.getMessage());
         }

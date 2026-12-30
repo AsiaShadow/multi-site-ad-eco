@@ -21,6 +21,11 @@ defineProps<{
     | 'sliders'
     | 'external'
     | 'star'
+    | 'clock'
+    | 'lock'
+    | 'compare'
+    | 'pause'
+    | 'play'
   size?: number
 }>()
 </script>
@@ -109,6 +114,24 @@ defineProps<{
     </template>
     <template v-else-if="name === 'star'">
       <path fill="currentColor" stroke="none" d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9L12 2.6Z" />
+    </template>
+    <template v-else-if="name === 'clock'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5V12l3 1.8" />
+    </template>
+    <template v-else-if="name === 'lock'">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </template>
+    <template v-else-if="name === 'compare'">
+      <path d="M4 7h11M11 3l4 4-4 4M20 17H9m4-4-4 4 4 4" />
+    </template>
+    <template v-else-if="name === 'pause'">
+      <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+      <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'play'">
+      <path fill="currentColor" stroke="none" d="M7.5 5.2 19 12 7.5 18.8V5.2Z" />
     </template>
   </svg>
 </template>

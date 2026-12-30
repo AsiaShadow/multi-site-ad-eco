@@ -37,5 +37,8 @@ const server=http.createServer((req,res)=>{
 })
 server.listen(18290,'127.0.0.1',()=>{
  console.log('http://'+addr)
- runChecks('quick',r=>{current=r}).catch(e=>console.error(e.message))
+ // A command-line run may already hold the test lock. Keep reports available.
+ try{
+   runChecks('quick',r=>{current=r}).catch(e=>console.error(e.message))
+ }catch(e){console.warn(e.message)}
 })

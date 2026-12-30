@@ -2,7 +2,7 @@ export interface UserMe {
   id: number
   username: string
   role: string
-  linked: boolean
+  linked?: boolean
   remembered?: string
 }
 
@@ -70,6 +70,33 @@ export interface CartSummary {
   totalPrice: number
 }
 
+export interface HistoryItem {
+  id: number
+  title: string
+  image: string
+  category: string
+  position: number
+  visitedAt: string
+  available: boolean
+  price?: number | null
+  lastPrice?: number | null
+  visits?: number | null
+}
+
+export interface HistoryResponse {
+  items: HistoryItem[]
+  paused: boolean
+  personalized: boolean
+}
+
+export type HistoryActionPayload =
+  | { action: 'visit'; id: number; position: number }
+  | { action: 'delete'; id: number }
+  | { action: 'clear' }
+  | { action: 'deleteMany'; ids: number[] }
+  | { action: 'pause'; value: boolean }
+  | { action: 'personalize'; value: boolean }
+
 export const CATEGORY_LABELS: Record<string, string> = {
   all: '全部严选',
   sports: '运动竞速',
@@ -110,7 +137,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  // Codex 公共认证与跨站接口
+  // 认证与会话接口
   getMe: () => request<UserMe>('/mall/api/me'),
   login: (payload: { username: string; password: string; remember: boolean; auto: boolean }) =>
     request<UserMe>('/mall/api/login', { method: 'POST', body: JSON.stringify(payload) }),
@@ -118,11 +145,12 @@ export const api = {
     request<UserMe>('/mall/api/register', { method: 'POST', body: JSON.stringify(payload) }),
   logout: () => request<Record<string, any>>('/mall/api/logout', { method: 'POST', body: '{}' }),
   resume: () => request<UserMe>('/mall/api/resume', { method: 'POST', body: '{}' }),
-  unlink: () => request<Record<string, any>>('/mall/api/unlink', { method: 'POST', body: '{}' }),
+
+  // 商城行为事件上报（由后端按最新隐私与授权状态处理）
   sendBehavior: (payload: { productId: number; category: string; type: 'VIEW' | 'FAVORITE' | 'ADD_CART'; eventId: string }) =>
     request<Record<string, any>>('/mall/api/behaviors', { method: 'POST', body: JSON.stringify(payload) }),
 
-  // Codex 商家广告联动接口
+  // 商家广告联动接口
   listCampaigns: () => request<PlatformCampaign[]>('/mall/api/campaigns'),
   createCampaign: (payload: {
     productId: number
@@ -139,7 +167,7 @@ export const api = {
   notifyOffline: (productId: number) =>
     request<Record<string, any>>('/mall/api/offline', { method: 'POST', body: JSON.stringify({ productId }) }),
 
-  // 商城本地业务接口 (/api/local/*)
+  // 商城本地业务接口 (/mall/api/local/*)
   listProducts: async (params: Record<string, string | number | boolean | undefined> = {}) => {
     const sp = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
@@ -154,6 +182,19 @@ export const api = {
   getProduct: async (id: number) => {
     const res = await request<{ ok: boolean; data: Product }>(`/mall/api/local/products/${id}`)
     return res.data
+  },
+  compareProducts: async (ids: number[]) => {
+    const unique = Array.from(new Set(ids.filter((n) => Number.isFinite(n) && n > 0))).slice(0, 4)
+    if (unique.length === 0) return [] as Product[]
+    try {
+      const res = await request<{ ok: boolean; data: { items: Product[]; total: number } }>(
+        `/mall/api/local/products/compare?ids=${unique.join(',')}`
+      )
+      return Array.isArray(res.data?.items) ? res.data.items : []
+    } catch {
+      const fetched = await Promise.all(unique.map((id) => api.getProduct(id).catch(() => null)))
+      return fetched.filter((x): x is Product => x !== null)
+    }
   },
   createProduct: async (payload: Record<string, any>) => {
     const res = await request<{ ok: boolean; data: Product }>('/mall/api/local/products', {
@@ -211,6 +252,12 @@ export const api = {
     })
     return res.data
   },
+  simulateCart: async (items:CartSummary['items']) => {
+    const res=await request<{ok:boolean;data:CartSummary}>('/mall/api/local/cart/simulate',{
+      method:'POST',body:JSON.stringify({items:items.map(({id,quantity,priceCents})=>({id,quantity,priceCents}))})
+    })
+    return res.data
+  },
   clearCart: async () => {
     const res = await request<{ ok: boolean; data: CartSummary }>('/mall/api/local/cart/clear', {
       method: 'DELETE'
@@ -222,5 +269,13 @@ export const api = {
   listVisits: async () => {
     const res = await request<{ ok: boolean; data: { items: any[] } }>('/mall/api/local/visits')
     return res.data.items
-  }
+  },
+
+  // V2.0 足迹与偏好接口
+  getHistory: () => request<HistoryResponse>('/mall/api/local/history'),
+  postHistory: (payload: HistoryActionPayload) =>
+    request<{ ok: boolean }>('/mall/api/local/history', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
 }

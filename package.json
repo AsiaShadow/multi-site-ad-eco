@@ -1,6 +1,5 @@
 {
   "name": "multi-site-ad-eco",
-  "version": "1.0.0",
   "private": true,
   "scripts": {
     "start": "node tools/launcher.mjs start",

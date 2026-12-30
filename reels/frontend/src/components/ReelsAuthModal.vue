@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LightMark from './LightMark.vue'
 import { ref } from 'vue'
 import { reelsApi } from '../api/client'
 import ReelIcon from './ReelIcon.vue'
@@ -11,13 +12,6 @@ const remember = ref(true)
 const auto = ref(false)
 const busy = ref(false)
 const err = ref('')
-
-function fillDemo() {
-  mode.value = 'login'
-  username.value = 'user'
-  password.value = 'Demo@2026'
-  err.value = ''
-}
 
 async function resumeRemembered() {
   busy.value = true
@@ -54,6 +48,8 @@ async function submit() {
       await reelsApi.register({ username: username.value.trim(), password: password.value })
       notify('注册并登录成功', 'success')
     }
+    username.value = ''
+    password.value = ''
     await refreshMe()
     reelsSession.authOpen = false
   } catch (e: any) {
@@ -69,8 +65,8 @@ async function submit() {
     <div class="box" role="dialog" aria-modal="true" aria-labelledby="reels-auth-title">
       <div class="top">
         <div>
-          <h3 id="reels-auth-title">{{ mode === 'login' ? '登录光年视界' : '注册观众账号' }}</h3>
-          <p class="sub">同步点赞收藏、播放进度与推荐偏好</p>
+          <LightMark/><h3 id="reels-auth-title" style="margin-top:20px">{{ mode === 'login' ? '欢迎回来' : '创建视频站账号' }}</h3>
+          <p class="sub">同步你的片单和观看进度，订阅喜欢的创作者。</p>
         </div>
         <button class="x" aria-label="关闭" @click="reelsSession.authOpen = false">
           <ReelIcon name="close" :size="15" />
@@ -121,11 +117,6 @@ async function submit() {
           {{ busy ? '处理中…' : mode === 'login' ? '立即登录' : '注册并登录' }}
         </button>
       </form>
-
-      <div class="quick">
-        <span>快捷体验：</span>
-        <button type="button" class="chip" @click="fillDemo">观众 user</button>
-      </div>
     </div>
   </div>
 </template>
@@ -183,7 +174,4 @@ async function submit() {
 .ck { flex-direction: row !important; align-items: center; gap: 8px !important; font-size: 12px !important; color: var(--text-2); font-weight: 500 !important; }
 .err { display: flex; align-items: center; gap: 6px; background: rgba(239,68,68,0.16); color: #fca5a5; padding: 8px 12px; border-radius: 8px; font-size: 12px; }
 .full { width: 100%; padding: 11px; }
-.quick { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
-.chip { border: 1px solid var(--border-strong); background: rgba(255,255,255,0.06); color: #fff; border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; }
-.chip:hover { background: rgba(255,255,255,0.14); }
-</style>
+.box{background:linear-gradient(140deg,#32212a,#18191f 36%);border-radius:22px;padding:26px}.mask{backdrop-filter:blur(9px)}.sub{line-height:1.6}.form input:not([type=checkbox]){height:44px;font-size:15px}.form button{height:43px;font-size:15px}</style>

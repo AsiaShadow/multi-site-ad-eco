@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+ <defs>
+ <linearGradient id="paint"><stop stop-color="#15202d"/><stop offset=".09" stop-color="#b22c49"/><stop offset=".5" stop-color="#b22c49"/><stop offset="1" stop-color="#14212a"/></linearGradient>
+ <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#17354d"/><stop offset=".54" stop-color="#196779"/><stop offset="1" stop-color="#1d0d36"/></linearGradient>
+ <linearGradient id="scene" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#b22c49" stop-opacity=".22"/></linearGradient>
+ <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.7" fill="#131b21" opacity=".65"/></pattern>
+ <radialGradient id="shadow"><stop stop-opacity=".24"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="600" fill="#f9f8f6"/><rect width="600" height="600" fill="url(#scene)"/>
+ <ellipse cx="308" cy="512" rx="208" ry="22" fill="url(#shadow)"/>
+ <g transform="rotate(0 300 290)" font-family="Arial,sans-serif" font-weight="900"><path d="M221 105Q300 159 379 105L488 150L557 245L469 306L437 269V488Q300 507 163 488V269L131 306L43 245L112 150Z" fill="url(#paint)"/><path d="M221 105Q300 235 379 105M142 148L163 269M458 148L437 269" fill="none" stroke="#142130" stroke-opacity=".4" stroke-width="8"/><path d="M183 388L417 320M183 405L417 337" stroke="#fff" stroke-opacity=".7" stroke-width="6"/><text x="316" y="223" fill="white" font-size="18">MOTION</text></g></svg>

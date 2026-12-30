@@ -11,11 +11,20 @@ public class ProductDao {
     public List<Product> search(Connection conn, String category, String keyword,
                                 Long minPriceCents, Long maxPriceCents,
                                 String sort, boolean includeOffShelf) throws SQLException {
+        return search(conn, category, keyword, minPriceCents, maxPriceCents, sort, includeOffShelf, false);
+    }
+
+    public List<Product> search(Connection conn, String category, String keyword,
+                                Long minPriceCents, Long maxPriceCents,
+                                String sort, boolean includeOffShelf, boolean inStockOnly) throws SQLException {
         StringBuilder sql = new StringBuilder("SELECT * FROM products WHERE 1=1");
         List<Object> params = new ArrayList<>();
 
         if (!includeOffShelf) {
             sql.append(" AND status = 'ON_SALE'");
+        }
+        if (inStockOnly) {
+            sql.append(" AND stock > 0");
         }
         if (category != null && !category.isBlank() && !"all".equalsIgnoreCase(category)) {
             sql.append(" AND category = ?");
@@ -46,6 +55,8 @@ public class ProductDao {
             sql.append(" ORDER BY created_at DESC, id DESC");
         } else if ("popular".equals(sort)) {
             sql.append(" ORDER BY sales_count DESC, id ASC");
+        } else if ("rating".equals(sort)) {
+            sql.append(" ORDER BY rating DESC, sales_count DESC, id ASC");
         } else {
             sql.append(" ORDER BY id ASC");
         }
@@ -74,13 +85,42 @@ public class ProductDao {
         }
     }
 
+    public List<Product> findByIds(Connection conn, List<Long> ids) throws SQLException {
+        List<Product> result = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) return result;
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) placeholders.append(',');
+            placeholders.append('?');
+        }
+        String sql = "SELECT * FROM products WHERE id IN (" + placeholders + ")";
+        java.util.Map<Long, Product> byId = new java.util.HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < ids.size(); i++) {
+                ps.setLong(i + 1, ids.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Product p = Product.fromRow(rs);
+                    byId.put(p.id, p);
+                }
+            }
+        }
+        for (Long id : ids) {
+            Product p = byId.get(id);
+            if (p != null) result.add(p);
+        }
+        return result;
+    }
+
     public List<Product> findSimilar(Connection conn, String category, long excludeId, int limit) throws SQLException {
-        String sql = "SELECT * FROM products WHERE category = ? AND id <> ? AND status = 'ON_SALE' ORDER BY sales_count DESC, id ASC LIMIT ?";
+        String sql = "SELECT * FROM products WHERE category = ? AND id <> ? AND status = 'ON_SALE' ORDER BY (stock>0) DESC, ABS(price_cents-(SELECT price_cents FROM products WHERE id=?)), sales_count DESC, id ASC LIMIT ?";
         List<Product> list = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, category);
             ps.setLong(2, excludeId);
-            ps.setInt(3, limit);
+            ps.setLong(3, excludeId);
+            ps.setInt(4, limit);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(Product.fromRow(rs));

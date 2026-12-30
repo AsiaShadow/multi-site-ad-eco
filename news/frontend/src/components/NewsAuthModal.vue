@@ -12,13 +12,6 @@ const auto = ref(false)
 const busy = ref(false)
 const err = ref('')
 
-function fillUser() {
-  mode.value = 'login'
-  username.value = 'user'
-  password.value = 'Demo@2026'
-  err.value = ''
-}
-
 async function resumeRemembered() {
   busy.value = true
   err.value = ''
@@ -54,6 +47,8 @@ async function submit() {
       await newsApi.register({ username: username.value.trim(), password: password.value })
       notify('注册并登录成功', 'success')
     }
+    username.value = ''
+    password.value = ''
     await refreshMe()
     newsSession.authOpen = false
   } catch (e: any) {
@@ -70,7 +65,7 @@ async function submit() {
       <div class="top">
         <div>
           <h3 id="news-auth-title">{{ mode === 'login' ? '登录潮汐资讯' : '注册读者账号' }}</h3>
-          <p class="sub">同步收藏夹、评论互动与推荐偏好</p>
+          <p class="sub">同步收藏夹、阅读进度与评论互动</p>
         </div>
         <button class="x" aria-label="关闭" @click="newsSession.authOpen = false">
           <NewsIcon name="close" :size="15" />
@@ -121,11 +116,6 @@ async function submit() {
           {{ busy ? '处理中…' : mode === 'login' ? '立即登录' : '注册并登录' }}
         </button>
       </form>
-
-      <div class="quick">
-        <span>快捷体验：</span>
-        <button type="button" class="chip" @click="fillUser">读者 user</button>
-      </div>
     </div>
   </div>
 </template>
@@ -174,7 +164,4 @@ async function submit() {
 .ck { flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; font-size: 12px !important; color: var(--ink-2); }
 .err { display: flex; align-items: center; gap: 6px; background: #fef2f2; color: #b91c1c; padding: 8px 12px; border-radius: 8px; font-size: 12px; }
 .full { width: 100%; padding: 10px; }
-.quick { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
-.chip { border: 1px solid var(--border-strong); background: #fff; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
-.chip:hover { border-color: var(--ink); color: var(--ink); }
 </style>

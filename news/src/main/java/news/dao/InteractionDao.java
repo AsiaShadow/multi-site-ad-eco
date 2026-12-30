@@ -87,7 +87,7 @@ public class InteractionDao {
             SELECT a.*, b.created_at AS bookmarked_at
             FROM news_bookmarks b
             JOIN news_articles a ON a.id = b.article_id
-            WHERE b.user_id = ?
+            WHERE b.user_id = ? AND a.withdrawn=0 AND a.published_at<=NOW()
             ORDER BY b.created_at DESC
             """;
         List<Map<String, Object>> out = new ArrayList<>();

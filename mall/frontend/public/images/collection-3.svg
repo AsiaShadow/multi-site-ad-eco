@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+ <defs>
+ <linearGradient id="paint"><stop stop-color="#15202d"/><stop offset=".09" stop-color="#a67743"/><stop offset=".5" stop-color="#a67743"/><stop offset="1" stop-color="#14212a"/></linearGradient>
+ <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#17354d"/><stop offset=".54" stop-color="#196779"/><stop offset="1" stop-color="#1d0d36"/></linearGradient>
+ <linearGradient id="scene" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a67743" stop-opacity=".22"/></linearGradient>
+ <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.7" fill="#131b21" opacity=".65"/></pattern>
+ <radialGradient id="shadow"><stop stop-opacity=".24"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="600" fill="#f9f8f6"/><rect width="600" height="600" fill="url(#scene)"/>
+ <ellipse cx="308" cy="512" rx="208" ry="22" fill="url(#shadow)"/>
+ <g transform="rotate(-10 300 290)" font-family="Arial,sans-serif" font-weight="900"><path d="M397 212C568 139 567 406 392 382" fill="none" stroke="#343232" stroke-width="27"/><path d="M145 177H424L404 426Q291 453 164 426Z" fill="url(#paint)"/><ellipse cx="285" cy="179" rx="141" ry="30" fill="#232325" stroke="#aaa" stroke-width="6"/><ellipse cx="285" cy="184" rx="123" ry="21" fill="#574033"/><path d="M217 340L264 295L291 320L331 267L365 340Z" fill="white"/></g></svg>

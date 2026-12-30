@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>岛屿 · 城市活动日历</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(92%,930px);background:#f7f5ee;color:#132f32;font:16px/1.6 system-ui,sans-serif}
+header,article,aside{display:flex;align-items:center;gap:20px}header{justify-content:space-between;padding:24px 0;border-bottom:2px solid}header b{font-size:20px}h1{font:700 clamp(36px,6vw,64px)/1.25 serif;margin:46px 0 12px}
+section{margin:26px 0 70px}article{border-top:1px solid #c7c8c0;padding:25px 0}
+time{background:#e3e9db;color:#195545;font-size:15px;font-weight:700;padding:16px;border-radius:12px}
+h2{margin:0 0 4px;font-size:20px}small{color:#5c6a6b}aside{border-radius:18px;padding:20px;background:#153937;color:white;position:relative}
+aside[hidden]{display:none}aside img{width:150px;height:115px;object-fit:cover;border-radius:10px}aside small{color:#afcec3}
+aside a{color:#132e2c;background:#e4f6a4;text-decoration:none;font-weight:600;border-radius:24px;padding:6px 15px;display:inline-block;margin-top:6px}
+button{position:absolute;right:9px;top:9px;color:white;background:none;border:none;font-size:18px;cursor:pointer}
+@media(max-width:560px){aside{align-items:start;flex-direction:column;padding:18px}aside img{width:90%;height:140px}time{padding:9px;font-size:13px}h2{font-size:17px}}
+</style>
+<header><b>岛屿　/　城市日历</b><small>周末特辑　·　声音</small></header>
+<h1>周末，听见这座城</h1><p>跟着声音走一段路，从清晨的公园到夜里的放映厅。</p>
+<section>
+<article><time>周六 09:30</time><div><h2>清晨声音散步</h2><small>滨江公园北门　·　户外采集</small></div></article>
+<article><time>周六 14:00</time><div><h2>小房间里的立体声</h2><small>山丘书店二层　·　器材分享</small></div></article>
+<aside hidden><img alt=""><div><small id="tag"></small><h2 id="title"></h2><small id="why"></small><br><a target="_blank" rel="noopener noreferrer">查看详情 ↗</a></div><button aria-label="关闭广告">×</button></aside>
+<article><time>周日 19:00</time><div><h2>电影原声赏析夜</h2><small>旧仓放映厅　·　作品交流</small></div></article>
+</section>
+<script type="module">
+const card=document.querySelector('aside')
+async function show(){
+  const response=await fetch('/promotion',{method:'POST'})
+  if(response.status!==200)return
+  const ad=await response.json()
+  const emit=type=>fetch('/event/'+type,{method:'POST',headers:{'X-Receipt':ad.token},keepalive:true}).catch(()=>{})
+  document.querySelector('#tag').textContent='广告 · '+ad.brand
+  document.querySelector('#title').textContent=ad.title
+  document.querySelector('#why').textContent=ad.reason
+  const link=card.querySelector('a')
+  link.href='#promotion'
+  link.onclick=async event=>{
+    event.preventDefault()
+    const tab=window.open('about:blank','_blank')
+    if(!tab)return
+    tab.opener=null
+    const reply=await emit('CLICK')
+    if(reply?.status===204)tab.location.replace(ad.url)
+    else{tab.close();link.textContent='暂时无法打开，点击重试'}
+  }
+  const img=card.querySelector('img')
+  img.src=ad.image
+  await img.decode()
+  let timer,visible=false,seen=false
+  function observe(){
+    clearTimeout(timer)
+    if(!document.hidden&&visible&&!seen&&!card.hidden)timer=setTimeout(()=>{seen=true;emit('VIEWABLE')},1050)
+  }
+  const observer=new IntersectionObserver(([entry])=>{visible=entry.intersectionRatio>=.5;observe()},{threshold:[0,.5]})
+  card.querySelector('button').onclick=()=>{clearTimeout(timer);observer.disconnect();card.hidden=true}
+  document.addEventListener('visibilitychange',observe)
+  card.hidden=false;emit('DISPLAY');observer.observe(card)
+}
+show().catch(()=>{card.hidden=true})
+</script></html>

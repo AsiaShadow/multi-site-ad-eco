@@ -94,6 +94,7 @@ public class ArticleServlet extends HttpServlet {
         }
 
         try (Connection conn = eco.Db.open()) {
+            if(articleDao.findById(conn,id)==null){ Maps.sendError(resp,404,"报道已撤回或不存在");return; }
             if ("like".equals(action)) {
                 eco.Json.send(resp, interactionDao.toggleLike(conn, userId, id));
                 return;

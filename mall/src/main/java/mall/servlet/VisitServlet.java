@@ -33,15 +33,17 @@ public class VisitServlet extends HttpServlet {
 
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        try (Connection conn = eco.Db.open()) {
+        try {
             Map<String, Object> body = eco.Json.read(req);
             long productId = Maps.lng(body, "productId", 0);
             String sourceSite = Maps.str(body, "sourceSite", "ad");
             String clickRef = Maps.str(body, "clickRef", "");
-            if (productId > 0) {
-                visitDao.record(conn, productId, eco.Auth.id(req), sourceSite, clickRef);
+            long requestId=eco.HubClient.verifyClick(productId,sourceSite,clickRef);
+            boolean recorded=false;
+            if(requestId>0)try(Connection conn=eco.Db.open()){
+                recorded=visitDao.record(conn,productId,eco.Auth.id(req),sourceSite,requestId);
             }
-            eco.Json.send(resp, Maps.ok(Map.of("recorded", productId > 0)));
+            eco.Json.send(resp,Maps.ok(Map.of("recorded",recorded)));
         } catch (Exception e) {
             Maps.sendError(resp, 500, "记录广告回流失败: " + e.getMessage());
         }

@@ -19,4 +19,6 @@ export async function ensureReset(){
  console.log('已保留旧实例备份 '+backup)
  await run('database')
  await run('demo')
+ // Import the separate, paused network after the legacy demo reserves its request IDs.
+ await run('database')
 }

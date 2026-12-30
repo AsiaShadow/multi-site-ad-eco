@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+ <defs>
+ <linearGradient id="paint"><stop stop-color="#15202d"/><stop offset=".09" stop-color="#00786a"/><stop offset=".5" stop-color="#00786a"/><stop offset="1" stop-color="#14212a"/></linearGradient>
+ <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#17354d"/><stop offset=".54" stop-color="#196779"/><stop offset="1" stop-color="#1d0d36"/></linearGradient>
+ <linearGradient id="scene" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#00786a" stop-opacity=".22"/></linearGradient>
+ <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.7" fill="#131b21" opacity=".65"/></pattern>
+ <radialGradient id="shadow"><stop stop-opacity=".24"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="600" fill="#f9f8f6"/><rect width="600" height="600" fill="url(#scene)"/>
+ <ellipse cx="308" cy="512" rx="208" ry="22" fill="url(#shadow)"/>
+ <g transform="rotate(13 300 290)" font-family="Arial,sans-serif" font-weight="900"><circle cx="292" cy="285" r="195" fill="#161923"/><circle cx="292" cy="285" r="184" fill="url(#paint)"/><circle cx="292" cy="285" r="165" fill="url(#glass)" stroke="#222c30" stroke-width="12"/><path d="M197 154L386 417L324 443L156 210Z" fill="white" opacity=".1"/><text x="228" y="463" fill="white" font-size="12">ND  /  VARIABLE</text></g></svg>

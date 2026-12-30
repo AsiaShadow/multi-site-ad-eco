@@ -152,7 +152,7 @@ public class VideoInteractionDao {
             SELECT v.*
             FROM video_bookmarks b
             JOIN short_videos v ON v.id = b.video_id
-            WHERE b.user_id = ?
+            WHERE b.user_id = ? AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.video=v.id AND s.status<>'PUBLIC')
             ORDER BY b.created_at DESC
             """;
         List<Map<String, Object>> out = new ArrayList<>();

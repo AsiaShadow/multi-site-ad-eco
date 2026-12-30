@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
-import { api, safeUuid, type CartSummary, type UserMe } from '../api/client'
+import { api, safeUuid, type CartSummary, type HistoryItem, type UserMe } from '../api/client'
+import { syncCompareAccount } from './compare'
 
 export interface ToastItem {
   id: number
@@ -13,8 +14,10 @@ export const session = reactive({
   authOpen: false,
   cartOpen: false,
   cart: { items: [], totalCount: 0, totalCents: 0, totalPrice: 0 } as CartSummary,
-  toasts: [] as ToastItem[],
-  lastBehaviorNote: ''
+  recentHistory: [] as HistoryItem[],
+  historyPaused: false,
+  historyPersonalized: true,
+  toasts: [] as ToastItem[]
 })
 
 let toastSeq = 1
@@ -28,7 +31,12 @@ export function notify(text: string, type: 'info' | 'success' | 'error' = 'info'
   }, 3400)
 }
 
+export function openPrivacyPanel() {
+  window.dispatchEvent(new Event('open-privacy'))
+}
+
 export async function refreshMe() {
+  const prevId = session.me.id
   try {
     session.me = await api.getMe()
   } catch {
@@ -36,10 +44,16 @@ export async function refreshMe() {
   } finally {
     session.loaded = true
   }
+  syncCompareAccount(session.me.id)
   if (session.me.id > 0) {
-    await refreshCart()
+    await Promise.all([refreshCart(), refreshHistorySummary()])
   } else {
-    session.cart = { items: [], totalCount: 0, totalCents: 0, totalPrice: 0 }
+    if (prevId > 0) {
+      session.cart = { items: [], totalCount: 0, totalCents: 0, totalPrice: 0 }
+    }
+    session.recentHistory = []
+    session.historyPaused = false
+    session.historyPersonalized = true
   }
 }
 
@@ -51,32 +65,37 @@ export async function refreshCart() {
   }
 }
 
-export function startPersonalizationLink() {
+export async function refreshHistorySummary() {
   if (session.me.id <= 0) {
-    session.authOpen = true
-    notify('请先登录商城账号后再关联个性化推荐', 'info')
+    session.recentHistory = []
     return
   }
-  location.href = '/mall/api/link?back=' + encodeURIComponent(location.hash || '#/')
-}
-
-export async function unlinkPersonalization() {
   try {
-    await api.unlink()
-    await refreshMe()
-    session.lastBehaviorNote = ''
-    notify('已撤回个性化推荐授权，停止上报兴趣行为', 'success')
-  } catch (e: any) {
-    notify(e.message || '撤回失败', 'error')
+    const res = await api.getHistory()
+    session.recentHistory = Array.isArray(res.items) ? res.items : []
+    session.historyPaused = Boolean(res.paused)
+    session.historyPersonalized = res.personalized !== false
+  } catch {
+    session.recentHistory = []
   }
 }
 
-export async function reportBehaviorIfLinked(
+export async function recordProductHistoryVisit(productId: number) {
+  if (session.me.id <= 0 || session.historyPaused) return
+  try {
+    await api.postHistory({ action: 'visit', id: productId, position: 0 })
+    refreshHistorySummary().catch(() => {})
+  } catch {
+    // 非阻塞
+  }
+}
+
+export async function reportBehaviorIfAllowed(
   productId: number,
   category: string,
   type: 'VIEW' | 'FAVORITE' | 'ADD_CART'
 ) {
-  if (!session.me.linked || session.me.id <= 0) return
+  if (session.me.id <= 0 || !session.me.linked) return
   try {
     await api.sendBehavior({
       productId,
@@ -84,9 +103,7 @@ export async function reportBehaviorIfLinked(
       type,
       eventId: safeUuid()
     })
-    const label = type === 'VIEW' ? '浏览' : type === 'FAVORITE' ? '收藏' : '加购'
-    session.lastBehaviorNote = `已同步「${label}」兴趣 (${category}) 到聚量智投`
   } catch {
-    // 非阻塞：行为上报失败不影响顾客购物
+    // 非阻塞：行为上报失败或未授权不影响顾客购物
   }
 }

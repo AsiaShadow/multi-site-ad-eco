@@ -19,6 +19,11 @@ defineProps<{
     | 'type'
     | 'external'
     | 'message'
+    | 'shield'
+    | 'trash'
+    | 'pause'
+    | 'play'
+    | 'lock'
   size?: number
 }>()
 </script>
@@ -96,6 +101,24 @@ defineProps<{
     </template>
     <template v-else-if="name === 'message'">
       <path d="M20 12a7.5 7.5 0 0 1-7.5 7.5c-1.3 0-2.5-.3-3.6-.9L4 20l1.4-4.5A7.5 7.5 0 1 1 20 12Z" />
+    </template>
+    <template v-else-if="name === 'shield'">
+      <path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6L12 3Z" />
+      <path d="m9 12 2 2 4-4" />
+    </template>
+    <template v-else-if="name === 'trash'">
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 17 20l1-13M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7" />
+    </template>
+    <template v-else-if="name === 'pause'">
+      <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+      <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'play'">
+      <path fill="currentColor" stroke="none" d="M7.5 5.2 19 12 7.5 18.8V5.2Z" />
+    </template>
+    <template v-else-if="name === 'lock'">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </template>
   </svg>
 </template>

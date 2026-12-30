@@ -1,3 +1,4 @@
+import {expand} from './p1-data.mjs'
 import {mkdir} from './project-paths.mjs'
 // Project-only MySQL instance, independent of the machine's installed service.
 import fs from 'node:fs'
@@ -54,7 +55,7 @@ if(!await alive()){
  if(!await alive())throw Error('请查看 .runtime/mysql.log 和 .runtime/mysql-start.log')
 }
 if(sql('SELECT @@port')!=='18336'||!fs.existsSync(path.join(dbpath,'auto.cnf'))||!fs.readFileSync(path.join(dbpath,'auto.cnf'),'utf8').includes(sql('SELECT @@server_uuid')))throw Error('Unexpected MySQL data directory')
-const accounts={ads:['admin:ADMIN','advertiser:ADVERTISER','news:PUBLISHER','reels:PUBLISHER','user:USER','buyer:USER'],mall:['merchant:MERCHANT','user:USER','buyer:USER'],news:['reader:USER','user:USER','buyer:USER'],reels:['viewer:USER','user:USER','buyer:USER']}
+const accounts={ads:['admin:ADMIN','advertiser:ADVERTISER','news:PUBLISHER','reels:PUBLISHER'],mall:['merchant:MERCHANT','user:USER','buyer:USER'],news:['reader:USER','user:USER','buyer:USER'],reels:['reviewer:ADMIN','viewer:USER','user:USER','buyer:USER']}
 for(const site of sites){
  const name=prefix+site
  const user="'"+name+"'@'127.0.0.1'"
@@ -79,6 +80,67 @@ for(const site of sites){
     if(sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='campaigns' AND column_name='reelsImage'",keys.root,name)==='0')
       sql("ALTER TABLE campaigns ADD COLUMN reelsImage MEDIUMTEXT",keys.root,name)
  }
+ if(site!=='ads')sql(fs.readFileSync('common/activity.sql','utf8'),keys.root,name)
+ const addColumn=(table,column,definition)=>{
+   if(sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='"+table+"' AND column_name='"+column+"'",keys.root,name)==='0')
+     sql("ALTER TABLE "+table+" ADD COLUMN "+column+" "+definition,keys.root,name)
+ }
+ if(site==='mall'){
+   addColumn('ad_click_visits','verified_request','BIGINT NULL UNIQUE')
+   addColumn('local_history','price_cents','BIGINT NULL')
+   addColumn('local_history','visits','INT NOT NULL DEFAULT 1')
+ }
+ if(site==='news'){
+   addColumn('news_articles','withdrawn','TINYINT NOT NULL DEFAULT 0')
+   if(sql("SELECT COUNT(*) FROM users WHERE role='EDITOR'",keys.root,name)==='0'){
+     const salt=rand(),hash=pbkdf2Sync('Demo@2026',salt,600000,32,'sha256').toString('hex')
+     const login=sql("SELECT COUNT(*) FROM users WHERE username='editor'",keys.root,name)==='0'?'editor':'editor_'+rand().slice(0,8)
+     sql("INSERT INTO users(username,role,salt,pass) VALUES('"+login+"','EDITOR','"+salt+"','"+hash+"')",keys.root,name)
+     console.log('News editor: '+login)
+   }
+   sql("CREATE TABLE IF NOT EXISTS topic_follows(uid BIGINT NOT NULL, topic VARCHAR(80) NOT NULL, created DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(uid,topic)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",keys.root,name)
+ }
+ if(site==='reels'){
+   sql(fs.readFileSync('reels/studio.sql','utf8'),keys.root,name)
+   sql(fs.readFileSync('reels/library.sql','utf8'),keys.root,name)
+   if(sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='video_progress' AND column_name='watched_sec'",keys.root,name)==='0')
+     sql("ALTER TABLE video_progress ADD COLUMN watched_sec INT NOT NULL DEFAULT 0",keys.root,name)
+   if(sql("SELECT COUNT(*) FROM users WHERE role='ADMIN'",keys.root,name)==='0'){
+     const salt=rand(),hash=pbkdf2Sync('Demo@2026',salt,600000,32,'sha256').toString('hex')
+     // Never promote an existing user who registered the demo name.
+     const login=sql("SELECT COUNT(*) FROM users WHERE username='reviewer'",keys.root,name)==='0'?'reviewer':'studio_'+rand().slice(0,8)
+     sql("INSERT INTO users(username,role,salt,pass) VALUES('"+login+"','ADMIN','"+salt+"','"+hash+"')",keys.root,name)
+     console.log('Video reviewer: '+login)
+   }
+ }
+ if(site==='ads'){
+   addColumn('members','kind','VARCHAR(16) NULL')
+   addColumn('members','media_type','VARCHAR(32) NULL')
+   addColumn('members','creative_format',"VARCHAR(12) NOT NULL DEFAULT 'STANDARD'")
+   addColumn('members','publisher_site','VARCHAR(12) NULL')
+   addColumn('applications','org_access','TINYINT NOT NULL DEFAULT 0')
+   sql(fs.readFileSync('ads/network.sql','utf8'),keys.root,name)
+    addColumn('partners','checked_at','DATETIME NULL')
+    addColumn('partners','issued_at','DATETIME NULL')
+   addColumn('pair_grants','source_site',"VARCHAR(12) NOT NULL DEFAULT 'mall'")
+   addColumn('behaviors','occurred_ms','BIGINT NOT NULL DEFAULT 0')
+   addColumn('members','share_version','BIGINT NOT NULL DEFAULT 1')
+   addColumn('members','product_path','VARCHAR(140) NULL')
+   addColumn('slots','layout','VARCHAR(12) NULL')
+   addColumn('slots','width_px','INT NULL')
+   addColumn('slots','height_px','INT NULL')
+   for(const [key,definition] of Object.entries({
+     attribution_hash:'CHAR(64)', payer:'VARCHAR(12)', payee:'VARCHAR(12)', share_pct:'INT',
+     share_version:'BIGINT', target_hash:'CHAR(64)', unit_cost:'BIGINT'
+   }))addColumn('requests',key,definition)
+   sql(fs.readFileSync('ads/contracts.sql','utf8'),keys.root,name)
+   if(sql("SELECT datetime_precision FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='pair_grants' AND column_name='expires'",keys.root,name)==='0')
+     sql("ALTER TABLE pair_grants MODIFY expires DATETIME(3) NOT NULL",keys.root,name)
+   for(const [column,def] of [['advertiser',"VARCHAR(12) NOT NULL DEFAULT 'mall'"],['landing','VARCHAR(500)']]){
+     if(sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='campaigns' AND column_name='"+column+"'",keys.root,name)==='0')
+       sql("ALTER TABLE campaigns ADD COLUMN "+column+" "+def,keys.root,name)
+   }
+ }
  // Only migrate known demo assets shipped before the JPEG switch.
  const migrations={
   mall:"UPDATE products SET cover_image=REPLACE(cover_image,'.png','.jpg'),gallery_json=REPLACE(gallery_json,'.png','.jpg') WHERE id<=20 AND (cover_image LIKE '/mall/images/prod-%.png' OR cover_image LIKE '/mall/images/news-%.png')",
@@ -87,5 +149,6 @@ for(const site of sites){
   reels:"UPDATE short_videos SET poster_url=REPLACE(poster_url,'.png','.jpg'),creator_avatar=REPLACE(creator_avatar,'.png','.jpg') WHERE id<=12 AND poster_url LIKE '/reels/media/poster-%.png'"
  }
  sql(migrations[site],keys.root,name)
+ if(site!=='ads'||qa||sql('SELECT EXISTS(SELECT 1 FROM requests)',keys.root,name)==='1')expand(site,s=>sql(s,keys.root,name),qa)
  console.log('Ready: '+name)
 }

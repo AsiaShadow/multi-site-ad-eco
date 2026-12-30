@@ -32,7 +32,11 @@ public class Auth implements Filter {
         device(res,null);
         if(req.getSession(false)!=null)req.getSession().invalidate();
     }
+    static boolean allowed(String role){
+        return !"ads".equals(Db.site)||Set.of("ADMIN","PUBLISHER","ADVERTISER").contains(role);
+    }
     static void login(Dao d,Map<String,Object> u,boolean remember,boolean auto,HttpServletRequest req,HttpServletResponse res)throws Exception{
+        permit(allowed(str(u,"role")));
         forget(d,req,res);
         var s=req.getSession(true);req.changeSessionId();
         s.setAttribute("uid",num(u,"id"));s.setAttribute("role",str(u,"role"));
@@ -47,7 +51,7 @@ public class Auth implements Filter {
         try(var d=new Dao()){
             d.begin();
             var u=d.one("SELECT u.id,u.role,d.auto_login FROM devices d JOIN users u ON d.uid=u.id WHERE token=? AND expires>NOW() FOR UPDATE",digest(raw));
-            if(u==null)return false;
+            if(u==null||!allowed(str(u,"role")))return false;
             boolean auto=num(u,"auto_login")==1;
             if(!auto&&!explicit)return false;
             login(d,u,true,auto,req,res);d.commit();return true;
@@ -62,8 +66,16 @@ public class Auth implements Filter {
                 String origin=r.getHeader("Origin");
                 permit(origin==null||origin.equals(Db.origin));
                 permit(!"cross-site".equals(r.getHeader("Sec-Fetch-Site")));
-                if(r.getContentLengthLong()>0 && !Objects.toString(r.getContentType(),"").startsWith("application/json"))
+                boolean upload="reels".equals(Db.site)&&"/api/local/studio".equals(r.getServletPath())&&
+                    Objects.toString(r.getContentType(),"").startsWith("multipart/form-data");
+                if(!upload && r.getContentLengthLong()>0 && !Objects.toString(r.getContentType(),"").startsWith("application/json"))
                     throw new ApiError(415,"请使用 JSON 请求");
+            }
+            if(id(r)>0&&Db.site.equals("ads")){
+                try(var db=new Dao()){
+                    var u=db.one("SELECT role FROM users WHERE id=?",id(r));
+                    if(u==null||!allowed(role(r))||!role(r).equals(str(u,"role")))r.getSession().invalidate();
+                }
             }
             if(id(r)==0 && !r.getRequestURI().endsWith("/logout"))resume(r,res,false);
             chain.doFilter(a,b);

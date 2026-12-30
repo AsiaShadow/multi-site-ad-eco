@@ -16,25 +16,25 @@ function client(site){
   if(code)assert.equal(r.status,code,site+' '+path+' '+s.slice(0,180))
   return r.status===302?new URL(r.headers.get('Location'),base):s?JSON.parse(s):null
  }
- return {request,cookies,login:(username,auto=false)=>request('login',{username,password:'Demo@2026',auto,remember:true})}
+ return {s:site,request,cookies,login:(username,auto=false)=>request('login',{username,password:'Demo@2026',auto,remember:true})}
 }
 test('Four independent sessions, remembered device rotation and logout',async()=>{
  for(const site of ['mall','ads','news','reels']){
-  const c=client(site)
-  await c.login('user',true)
+  const c=client(site),name=site==='ads'?'admin':'user'
+  await c.login(name,true)
   const cookie=c.cookies.get('device_'+site)
   assert.ok(cookie)
   c.cookies.delete('JSESSIONID')
-  assert.equal((await c.request('me')).username,'user')
+  assert.equal((await c.request('me')).username,name)
   assert.notEqual(c.cookies.get('device_'+site),cookie)
   const old=c.cookies.get('device_'+site)
   await c.request('logout',{})
   c.cookies.set('device_'+site,old)
   assert.equal((await c.request('me')).id,0)
-  await c.login('user')
+  await c.login(name)
   c.cookies.delete('JSESSIONID')
-  assert.equal((await c.request('me')).remembered,'user')
-  assert.equal((await c.request('resume',{})).username,'user')
+  assert.equal((await c.request('me')).remembered,name)
+  assert.equal((await c.request('resume',{})).username,name)
   await c.request('logout',{})
  }
 })
@@ -50,21 +50,12 @@ test('Role scopes and aggregate fees',async()=>{
  await publisher.request('console/review',{id:1,status:'APPROVED'},403)
  await publisher.request('hub/ad-requests',{slot:'NEWS_FEED'},403)
 })
-async function link(account,site,local){
- const dest=await local.request('link?back=%23%2F',undefined,302)
- const state=new URLSearchParams(dest.hash.split('?')[1]).get('state')
- const {url}=await account.request('console/authorize',{site,state})
- const cb=url.split('/api/')[1]
- await local.request(cb,undefined,302)
- assert.equal((await local.request('me')).linked,true)
- await local.request(cb,undefined,403)
-}
+import {pair} from './v2.mjs'
 test('Consent, interest switch, two placements, event idempotency',async()=>{
- const u=client('ads'),m=client('mall'),n=client('news'),r=client('reels')
- await u.request('register',{username:'qa'+randomUUID().slice(0,8),password:randomUUID()})
+ const m=client('mall'),n=client('news'),r=client('reels')
  for(const [site,c] of [['mall',m],['news',n],['reels',r]]){
   await c.request('register',{username:'qa'+randomUUID().slice(0,8),password:randomUUID()})
-  await link(u,site,c)
+  if(site!=='mall')await pair(m,c)
  }
  const view={type:'VIEW',productId:2,category:'audio',eventId:randomUUID()}
  await m.request('behaviors',view)
@@ -83,7 +74,6 @@ test('Consent, interest switch, two placements, event idempotency',async()=>{
  await new Promise(resolve=>setTimeout(resolve,1050))
  assert.equal((await r.request('ad-events',{type:'VIEWABLE',token:ad.token})).charged,true)
  assert.equal((await r.request('ad-events',{type:'CLICK',token:ad.token})).charged,false)
- await m.request('unlink',{})
- await m.request('behaviors',view,403)
- await u.request('console/forget',{})
+ for(const item of (await m.request('local/privacy')).items)await m.request('local/privacy',{action:'revoke',id:item.id})
+ assert.equal((await m.request('behaviors',view)).accepted,0)
 })

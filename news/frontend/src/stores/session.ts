@@ -1,10 +1,16 @@
 import { reactive } from 'vue'
-import { newsApi, type UserMe } from '../api/client'
+import { newsApi, type HistoryItem, type UserMe } from '../api/client'
 
 export const newsSession = reactive({
   me: { id: 0, username: '', role: '', linked: false } as UserMe,
   loaded: false,
+  topics: [] as string[],
+  topicBusy: false,
   authOpen: false,
+  recentHistory: [] as HistoryItem[],
+  historyPaused: false,
+  historyPersonalized: true,
+  historyEpoch: 0,
   toasts: [] as Array<{ id: number; text: string; type: 'info' | 'success' | 'error' }>
 })
 
@@ -18,31 +24,71 @@ export function notify(text: string, type: 'info' | 'success' | 'error' = 'info'
   }, 3200)
 }
 
+export function openPrivacyPanel() {
+  window.dispatchEvent(new Event('open-privacy'))
+}
+
 export async function refreshMe() {
+  newsSession.historyEpoch++
+  const epoch=newsSession.historyEpoch
+  newsSession.topics=[]
+  newsSession.recentHistory=[]
   try {
     newsSession.me = await newsApi.getMe()
   } catch {
     newsSession.me = { id: 0, username: '', role: '', linked: false }
-  } finally {
-    newsSession.loaded = true
   }
+  if (newsSession.me.id > 0) {
+    await Promise.all([refreshHistorySummary(),newsApi.topics().then(data=>{
+      if(epoch===newsSession.historyEpoch)newsSession.topics=data.topics
+    }).catch(()=>notify('主题加载失败，请刷新','error'))])
+  } else {
+    newsSession.recentHistory = []
+    newsSession.historyPaused = false
+    newsSession.historyPersonalized = true
+  }
+  newsSession.loaded=true
 }
 
-export function startLink() {
+export async function refreshHistorySummary() {
   if (newsSession.me.id <= 0) {
-    newsSession.authOpen = true
-    notify('请先登录潮汐资讯后再关联个性化推荐', 'info')
+    newsSession.recentHistory = []
     return
   }
-  location.href = '/news/api/link?back=' + encodeURIComponent(location.hash || '#/')
+  try {
+    const epoch=newsSession.historyEpoch
+    const res = await newsApi.getHistory()
+    if(epoch!==newsSession.historyEpoch)return
+    newsSession.recentHistory = Array.isArray(res.items) ? res.items : []
+    newsSession.historyPaused = Boolean(res.paused)
+    newsSession.historyPersonalized = res.personalized !== false
+  } catch {
+    newsSession.recentHistory = []
+  }
 }
 
-export async function unlink() {
+export async function recordArticleVisit(articleId: number, positionPercent: number, epochAtStart: number) {
+  if (newsSession.me.id <= 0 || newsSession.historyPaused) return
+  if (epochAtStart !== newsSession.historyEpoch) return
   try {
-    await newsApi.unlink()
-    await refreshMe()
-    notify('已撤回个性化推荐授权', 'success')
-  } catch (e: any) {
-    notify(e.message || '撤回失败', 'error')
+    const clamped = Math.min(100, Math.max(0, Math.round(positionPercent)))
+    await newsApi.postHistory({ action: 'visit', id: articleId, position: clamped })
+  } catch {
+    // 非阻塞
   }
+}
+
+export async function toggleTopic(topic:string){
+  if(!newsSession.me.id){newsSession.authOpen=true;return}
+  if(newsSession.topicBusy)return
+  const uid=newsSession.me.id
+  newsSession.topicBusy=true
+  try{
+    const enabled=!newsSession.topics.includes(topic)
+    const result=await newsApi.topics({topic,enabled})
+    if(uid!==newsSession.me.id)return
+    newsSession.topics=result.topics
+    notify(enabled?'已加入我的关注':'已取消关注','success')
+  }catch(e:any){notify(e.message,'error')}
+  finally{newsSession.topicBusy=false}
 }

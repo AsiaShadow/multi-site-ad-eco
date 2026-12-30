@@ -18,7 +18,7 @@ export async function run(script,...args){
    const proc=spawn(process.execPath,['tools/'+script+'.mjs',...args],{windowsHide:true,stdio:['ignore','pipe','pipe']})
    for(const pipe of [proc.stdout,proc.stderr])pipe.on('data',buf=>{output=(output+buf).slice(-3500);process.stdout.write(buf)})
    proc.on('error',fail)
-   proc.on('close',code=>code?fail(Error(script+' '+args.join(' ')+' 失败，退出码 '+code+'。'+output.slice(-1200))):ok())
+   proc.on('close',code=>code?fail(Error(script+' '+args.join(' ')+' 失败。'+output.slice(-1200))):ok())
  })
 }
 export async function ready(url){
@@ -43,7 +43,10 @@ export async function start(qa=false,build=false){
  if(!qa&&build){await stop(true);await stop()}
  if(!await openPort(18336)||!await openPort(port)){
    await run('database',...(qa?['qa']:[]))
-   if(!qa&&!fs.existsSync('.runtime/demo.seeded'))await run('demo')
+   if(!qa&&!fs.existsSync('.runtime/demo.seeded')){
+     await run('demo')
+     if(fs.existsSync('.runtime/demo.seeded'))await run('database')
+   }
  }
  if(!await openPort(port)){
    if(qa)await run('build','qa')

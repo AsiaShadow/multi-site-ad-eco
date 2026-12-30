@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+ <defs>
+ <linearGradient id="paint"><stop stop-color="#15202d"/><stop offset=".09" stop-color="#df512a"/><stop offset=".5" stop-color="#df512a"/><stop offset="1" stop-color="#14212a"/></linearGradient>
+ <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#17354d"/><stop offset=".54" stop-color="#196779"/><stop offset="1" stop-color="#1d0d36"/></linearGradient>
+ <linearGradient id="scene" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#df512a" stop-opacity=".22"/></linearGradient>
+ <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.7" fill="#131b21" opacity=".65"/></pattern>
+ <radialGradient id="shadow"><stop stop-opacity=".24"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="600" fill="#f9f8f6"/><rect width="600" height="600" fill="url(#scene)"/>
+ <ellipse cx="308" cy="512" rx="208" ry="22" fill="url(#shadow)"/>
+ <g transform="rotate(7 300 290)" font-family="Arial,sans-serif" font-weight="900"><path d="M253 120H347V165Q347 184 381 212V463Q381 495 347 495H253Q219 495 219 463V212Q253 184 253 165Z" fill="url(#paint)"/><rect x="240" y="114" width="120" height="47" rx="11" fill="#252c35"/><path d="M262 113Q239 35 302 46Q360 45 336 113" fill="none" stroke="#252c35" stroke-width="14"/><path d="M231 226H369M231 460H369" stroke="white" opacity=".5"/><text x="304" y="420" font-size="68" fill="white" transform="rotate(-90 305 405)">FLOW</text></g></svg>

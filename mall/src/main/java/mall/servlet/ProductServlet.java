@@ -34,8 +34,9 @@ public class ProductServlet extends HttpServlet {
                 Long minPriceCents = parseCentsParam(req.getParameter("minPrice"));
                 Long maxPriceCents = parseCentsParam(req.getParameter("maxPrice"));
                 boolean includeOffShelf = isMerchant && "true".equalsIgnoreCase(req.getParameter("includeOffShelf"));
+                boolean inStockOnly = "true".equalsIgnoreCase(req.getParameter("inStock"));
 
-                List<Product> products = productDao.search(conn, category, q, minPriceCents, maxPriceCents, sort, includeOffShelf);
+                List<Product> products = productDao.search(conn, category, q, minPriceCents, maxPriceCents, sort, includeOffShelf, inStockOnly);
                 Set<Long> favIds = favoriteDao.findProductIdsByUser(conn, userId);
 
                 List<Map<String, Object>> items = new ArrayList<>();
@@ -55,6 +56,28 @@ public class ProductServlet extends HttpServlet {
                 return;
             }
 
+            if ("/compare".equals(pathInfo)) {
+                String rawIds = req.getParameter("ids");
+                List<Long> ids = parseCompareIds(rawIds);
+                if (ids.isEmpty()) {
+                    Maps.sendError(resp, 400, "请选择要对比的商品");
+                    return;
+                }
+                List<Product> compared = productDao.findByIds(conn, ids);
+                Set<Long> favIds = favoriteDao.findProductIdsByUser(conn, userId);
+                List<Map<String, Object>> items = new ArrayList<>();
+                for (Product p : compared) {
+                    Map<String, Object> m = p.toMap();
+                    m.put("favorited", favIds.contains(p.id));
+                    items.add(m);
+                }
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("items", items);
+                data.put("total", items.size());
+                eco.Json.send(resp, Maps.ok(data));
+                return;
+            }
+
             long id = Maps.parseId(pathInfo);
             if (id <= 0) {
                 Maps.sendError(resp, 400, "无效的商品编号");
@@ -67,10 +90,13 @@ public class ProductServlet extends HttpServlet {
             }
 
             Map<String, Object> detail = p.toMap();
-            detail.put("favorited", favoriteDao.isFavorited(conn, userId, p.id));
+            Set<Long> favIds = favoriteDao.findProductIdsByUser(conn, userId);
+            detail.put("favorited", favIds.contains(p.id));
             List<Map<String, Object>> similar = new ArrayList<>();
             for (Product sp : productDao.findSimilar(conn, p.category, p.id, 4)) {
-                similar.add(sp.toMap());
+                Map<String, Object> sm = sp.toMap();
+                sm.put("favorited", favIds.contains(sp.id));
+                similar.add(sm);
             }
             detail.put("similarProducts", similar);
             if (isMerchant) {
@@ -192,6 +218,22 @@ public class ProductServlet extends HttpServlet {
         p.specsJson = Maps.str(body, "specsJson", base != null ? base.specsJson : "[{\"name\":\"版本\",\"values\":[\"标准版\"]}]");
         p.description = Maps.str(body, "description", base != null ? base.description : "");
         return p;
+    }
+
+    private List<Long> parseCompareIds(String raw) {
+        List<Long> ids = new ArrayList<>();
+        if (raw == null || raw.isBlank()) return ids;
+        Set<Long> seen = new LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            if (seen.size() >= 4) break;
+            try {
+                long id = Long.parseLong(part.trim());
+                if (id > 0) seen.add(id);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        ids.addAll(seen);
+        return ids;
     }
 
     private Long parseCentsParam(String yuanStr) {

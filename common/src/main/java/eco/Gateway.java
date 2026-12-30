@@ -4,39 +4,32 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.*;
 import java.io.*;
 import java.util.*;
-import java.net.*;
 import java.net.http.*;
-import java.time.Duration;
 import java.util.concurrent.*;
 import static eco.Util.*;
 import static eco.ApiError.*;
 
 @WebServlet(value="/api/*",loadOnStartup=2)
 public class Gateway extends HttpServlet {
-    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final ScheduledExecutorService retry=Executors.newSingleThreadScheduledExecutor();
     public void init(){
         if(!Db.site.equals("ads")) retry.scheduleWithFixedDelay(this::retry,8,10,TimeUnit.SECONDS);
     }
-    public void destroy(){retry.shutdownNow();client.close();}
+    public void destroy(){retry.shutdownNow();HubClient.close();}
     private void retry(){
         try(var d=new Dao()){
-            for(var row:d.list("SELECT * FROM outbox WHERE due<=NOW() AND attempts<12 ORDER BY id LIMIT 25")){
+            for(var row:d.list("SELECT * FROM outbox WHERE due<=NOW() AND (attempts<12 OR JSON_UNQUOTE(JSON_EXTRACT(message,'$.route'))='erase') ORDER BY id LIMIT 25")){
                 try{
                     var msg=Json.parse(str(row,"message").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     var result=call(str(msg,"route"),msg);
-                    if(result.statusCode()>=500)throw new IOException();
+                    if(result.statusCode()>=500||("erase".equals(msg.get("route"))&&result.statusCode()!=200))throw new IOException();
                     d.update("DELETE FROM outbox WHERE id=?",row.get("id"));
                 }catch(Exception e){d.update("UPDATE outbox SET attempts=attempts+1,due=NOW()+INTERVAL 30 SECOND WHERE id=?",row.get("id"));}
             }
         }catch(Exception ex){getServletContext().log("Outbox",ex);}
     }
-    private HttpResponse<byte[]> call(String route,Map<String,Object> data)throws Exception{
-        var q=HttpRequest.newBuilder(URI.create(Db.origin+"/ads/api/hub/"+route))
-            .timeout(Duration.ofMillis(route.equals("ad-requests")?750:3500))
-            .header("Content-Type","application/json").header("X-Site",Db.site).header("X-Key",Db.key)
-            .POST(HttpRequest.BodyPublishers.ofByteArray(Json.M.writeValueAsBytes(data))).build();
-        return client.send(q,HttpResponse.BodyHandlers.ofByteArray());
+    private HttpResponse<byte[]> call(String route,Map<?,?> data)throws Exception{
+        return HubClient.post(route,data);
     }
     private Map<String,Object> exchange(String route,Map<String,Object> m)throws Exception{
         var result=call(route,m);
@@ -55,7 +48,7 @@ public class Gateway extends HttpServlet {
     private Object route(HttpServletRequest r,HttpServletResponse res)throws Exception{
         String path=Objects.toString(r.getPathInfo(),"");
         boolean get="GET".equals(r.getMethod());
-        if(!(get?Set.of("/me","/link","/callback","/campaigns"):Set.of("/register","/login","/logout","/resume","/unlink","/behaviors","/campaigns","/offline","/ad-requests","/ad-events")).contains(path)||(!get&&!"POST".equals(r.getMethod())))
+        if(!(get?Set.of("/me","/local/history","/local/privacy","/campaigns"):Set.of("/register","/login","/logout","/resume","/local/history","/local/privacy","/behaviors","/campaigns","/offline","/ad-requests","/ad-events")).contains(path)||(!get&&!"POST".equals(r.getMethod())))
             throw new ApiError(404,"接口不存在");
         var m=get?new LinkedHashMap<String,Object>():Json.read(r);
         try(var d=new Dao()){
@@ -65,6 +58,7 @@ public class Gateway extends HttpServlet {
                 var name=field(m,"username",40);
                 var pass=field(m,"password",128);
                 if(path.equals("/register")){
+                    permit(!Db.site.equals("ads"));
                     check(name.matches("[\\p{L}0-9_]{3,40}")&&pass.length()>=8,"账号至少 3 个字符，密码至少 8 位");
                     var salt=token();
                     d.insert("INSERT INTO users(username,role,salt,pass) VALUES(?,'USER',?,?)",name,salt,password(pass,salt));
@@ -76,50 +70,57 @@ public class Gateway extends HttpServlet {
             }
             long uid=Auth.id(r);
             var u=uid==0?null:d.one("SELECT id,username,role,subject FROM users WHERE id=?",uid);
-            String sub=u==null?"":str(u,"subject");
+            boolean source="ADVERTISER".equals(Db.config.getProperty("networkRole"));
+            String sub="";
+            if(uid>0&&!Db.site.equals("ads"))sub=str(Activity.prefs(d,uid),"ref_id");
             if(Set.of("/me","/login","/register","/resume").contains(path)){
                 if(u==null){
                     var raw=Auth.cookie(r);
-                    var saved=raw==null?null:d.one("SELECT username FROM users JOIN devices ON id=uid WHERE token=? AND expires>NOW()",digest(raw));
+                    var saved=raw==null?null:d.one("SELECT username FROM users JOIN devices ON id=uid WHERE token=? AND expires>NOW() AND (?<>'ads' OR role IN ('ADMIN','PUBLISHER','ADVERTISER'))",digest(raw),Db.site);
                     return obj("id",0,"role","","username","","linked",false,"remembered",saved==null?"":saved.get("username"));
                 }
-                if(!sub.isEmpty()&&!Db.site.equals("ads")){
-                    try{
-                        var status=call("link-status",obj("subject",sub));
-                        if(status.statusCode()==200&&Boolean.FALSE.equals(Json.parse(status.body()).get("active"))){
-                            d.update("UPDATE users SET subject=NULL WHERE id=? AND subject=?",uid,sub);
-                            sub="";
-                        }
-                    }catch(IOException ignored){ /* Keep the local link until the hub confirms revocation. */ }
-                }
-                u.remove("subject");u.put("linked",!sub.isEmpty());return u;
+                u.remove("subject");
+                boolean linked=false;
+                if(source)try{linked=Boolean.TRUE.equals(exchange("privacy",obj("ref",sub,"action","status")).get("linked"));}catch(Exception ignored){}
+                u.put("linked",linked);return u;
             }
             permit(!Db.site.equals("ads"));
             if(!path.startsWith("/ad-")&&uid==0)throw new ApiError(401,"请先登录");
-            if(path.equals("/link")){
-                var state=token();var session=r.getSession();
-                session.setAttribute("state",state);
-                String back=Objects.toString(r.getParameter("back"),"");
-                session.setAttribute("back",back.matches("#[^\\r\\n]{0,300}")?back:"");
-                res.sendRedirect("/ads/#/connect?site="+Db.site+"&state="+state);return null;
+            if(path.equals("/local/history")){
+                var result=Activity.history(d,uid,get,m);
+                if(result.remove("erase") instanceof Map<?,?> erase){
+                    Object outboxId=result.remove("outboxId");
+                    try{
+                        if(call("erase",erase).statusCode()==200)
+                            d.update("DELETE FROM outbox WHERE id=?",outboxId);
+                    }catch(IOException ignored){ /* durable retry */ }
+                }
+                return result;
             }
-            if(path.equals("/callback")){
-                var session=r.getSession();
-                permit(equal((String)session.getAttribute("state"),r.getParameter("state")));
-                session.removeAttribute("state");
-                var auth=exchange("exchange",obj("code",r.getParameter("code")));
-                d.update("UPDATE users SET subject=? WHERE id=?",auth.get("subject"),uid);
-                res.sendRedirect("/"+Db.site+"/"+session.getAttribute("back"));return null;
+            if(path.equals("/local/privacy")){
+                if(get)m.put("action","status");
+                if("interest".equals(str(m,"action"))){
+                    d.update("UPDATE local_preferences SET ad_interest=? WHERE uid=?",Boolean.TRUE.equals(m.get("value"))?1:0,uid);
+                    m.put("action","status");
+                }
+                m.put("ref",sub);
+                var status=exchange("privacy",m);
+                status.put("interest",num(Activity.prefs(d,uid),"ad_interest")==1);
+                return status;
             }
-            if(path.equals("/unlink")){
-                if(!sub.isEmpty()) exchange("unlink",obj("subject",sub));
-                d.update("UPDATE users SET subject=NULL WHERE id=?",uid);
-                return obj("ok",true);
+            if(path.equals("/ad-requests")){
+                m.remove("interest");
+                if(uid>0&&num(Activity.prefs(d,uid),"ad_interest")==1)m.put("interest",Activity.interest(d,uid));
             }
             String route=path.substring(1);
-            if(path.startsWith("/ad-"))permit(Set.of("news","reels").contains(Db.site));
-            else if(path.equals("/behaviors"))permit(Db.site.equals("mall")&&!sub.isEmpty());
-            else permit("MERCHANT".equals(Auth.role(r))&&Db.site.equals("mall"));
+            if(path.startsWith("/ad-"))permit("PUBLISHER".equals(Db.config.getProperty("networkRole")));
+            else if(path.equals("/behaviors")){
+                permit(source&&!sub.isEmpty());
+                var product=d.one("SELECT category FROM products WHERE id=? AND status='ON_SALE'",num(m,"productId"));
+                check(product!=null,"商品不可用");m.put("category",product.get("category"));
+                m.put("occurred",System.currentTimeMillis());
+            }
+            else permit("MERCHANT".equals(Auth.role(r))&&source);
             if(get)route="list";
             m.put("subject",sub);m.put("route",route);
             boolean queue=Set.of("behaviors","offline","ad-events").contains(route);

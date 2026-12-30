@@ -9,7 +9,7 @@ import java.util.List;
 public class ArticleDao {
 
     public List<Article> list(Connection conn, String channel, String keyword) throws SQLException {
-        StringBuilder sql = new StringBuilder("SELECT * FROM news_articles WHERE 1=1");
+        StringBuilder sql = new StringBuilder("SELECT * FROM news_articles WHERE withdrawn=0 AND published_at<=NOW()");
         List<Object> params = new ArrayList<>();
         if (channel != null && !channel.isBlank() && !"all".equalsIgnoreCase(channel)) {
             sql.append(" AND channel = ?");
@@ -38,7 +38,7 @@ public class ArticleDao {
     }
 
     public List<Article> featured(Connection conn, int limit) throws SQLException {
-        String sql = "SELECT * FROM news_articles WHERE is_featured = 1 ORDER BY published_at DESC, id ASC LIMIT ?";
+        String sql = "SELECT * FROM news_articles WHERE withdrawn=0 AND published_at<=NOW() AND is_featured = 1 ORDER BY published_at DESC, id ASC LIMIT ?";
         List<Article> out = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, limit);
@@ -50,7 +50,7 @@ public class ArticleDao {
     }
 
     public List<Article> hotRanking(Connection conn, int limit) throws SQLException {
-        String sql = "SELECT * FROM news_articles ORDER BY view_count DESC, id ASC LIMIT ?";
+        String sql = "SELECT * FROM news_articles WHERE withdrawn=0 AND published_at<=NOW() ORDER BY view_count DESC, id ASC LIMIT ?";
         List<Article> out = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, limit);
@@ -62,7 +62,7 @@ public class ArticleDao {
     }
 
     public List<Article> related(Connection conn, String channel, long excludeId, int limit) throws SQLException {
-        String sql = "SELECT * FROM news_articles WHERE channel = ? AND id <> ? ORDER BY view_count DESC LIMIT ?";
+        String sql = "SELECT * FROM news_articles WHERE withdrawn=0 AND published_at<=NOW() AND channel = ? AND id <> ? ORDER BY view_count DESC LIMIT ?";
         List<Article> out = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, channel);
@@ -76,7 +76,7 @@ public class ArticleDao {
     }
 
     public Article findById(Connection conn, long id) throws SQLException {
-        String sql = "SELECT * FROM news_articles WHERE id = ?";
+        String sql = "SELECT * FROM news_articles WHERE withdrawn=0 AND published_at<=NOW() AND id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -86,7 +86,7 @@ public class ArticleDao {
     }
 
     public void incrementView(Connection conn, long id) throws SQLException {
-        String sql = "UPDATE news_articles SET view_count = view_count + 1 WHERE id = ?";
+        String sql = "UPDATE news_articles SET view_count = view_count + 1 WHERE withdrawn=0 AND published_at<=NOW() AND id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, id);
             ps.executeUpdate();

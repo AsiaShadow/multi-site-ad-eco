@@ -12,13 +12,6 @@ const auto = ref(false)
 const submitting = ref(false)
 const errorMsg = ref('')
 
-function fillDemo(u: string, p: string) {
-  mode.value = 'login'
-  username.value = u
-  password.value = p
-  errorMsg.value = ''
-}
-
 async function resumeRemembered() {
   submitting.value = true
   errorMsg.value = ''
@@ -57,6 +50,8 @@ async function submit() {
       })
       notify('注册并登录成功', 'success')
     }
+    username.value = ''
+    password.value = ''
     await refreshMe()
     session.authOpen = false
   } catch (e: any) {
@@ -73,7 +68,7 @@ async function submit() {
       <div class="modal-top">
         <div>
           <h3 id="mall-auth-title">{{ mode === 'login' ? '登录星选商城' : '创建星选会员账号' }}</h3>
-          <p class="muted">管理收藏、购物袋与个性化推荐偏好</p>
+          <p class="muted">管理收藏、浏览足迹与购物袋</p>
         </div>
         <button class="close-btn" @click="session.authOpen = false" aria-label="关闭">
           <Icon name="close" :size="16" />
@@ -139,16 +134,6 @@ async function submit() {
           {{ submitting ? '处理中…' : mode === 'login' ? '立即登录' : '注册并登录' }}
         </button>
       </form>
-
-      <div class="quick-bar">
-        <span class="quick-title">快捷体验：</span>
-        <button type="button" class="quick-chip" @click="fillDemo('user', 'Demo@2026')">
-          会员 user
-        </button>
-        <button type="button" class="quick-chip merchant" @click="fillDemo('merchant', 'Demo@2026')">
-          商家 merchant
-        </button>
-      </div>
     </div>
   </div>
 </template>
@@ -170,22 +155,9 @@ async function submit() {
   padding: 24px;
   box-shadow: var(--shadow-lg);
 }
-.modal-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 16px;
-}
-.modal-top h3 {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-.muted {
-  font-size: 12.5px;
-  color: var(--ink-3);
-  margin-top: 2px;
-}
+.modal-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.modal-top h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+.muted { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
 .close-btn {
   border: none;
   background: var(--surface-soft);
@@ -197,10 +169,7 @@ async function submit() {
   place-items: center;
   cursor: pointer;
 }
-.close-btn:hover {
-  background: var(--border);
-  color: var(--ink);
-}
+.close-btn:hover { background: var(--border); color: var(--ink); }
 .resume-banner {
   margin-bottom: 14px;
   padding: 12px 14px;
@@ -233,23 +202,9 @@ async function submit() {
   color: var(--ink-2);
   cursor: pointer;
 }
-.tab.active {
-  background: #fff;
-  color: var(--ink);
-  box-shadow: var(--shadow-sm);
-}
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
+.tab.active { background: #fff; color: var(--ink); box-shadow: var(--shadow-sm); }
+.auth-form { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .checks {
   display: flex;
   flex-direction: column;
@@ -258,14 +213,7 @@ async function submit() {
   padding: 10px 12px;
   border-radius: 10px;
 }
-.check-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
+.check-label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
 .err-box {
   display: flex;
   align-items: center;
@@ -277,40 +225,5 @@ async function submit() {
   padding: 9px 12px;
   font-size: 13px;
 }
-.full-btn {
-  width: 100%;
-  padding: 11px;
-}
-.quick-bar {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.quick-title {
-  font-size: 12px;
-  color: var(--ink-3);
-}
-.quick-chip {
-  border: 1px solid var(--border-strong);
-  background: #fff;
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.quick-chip:hover {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-.quick-chip.merchant {
-  border-color: #fecdd3;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
+.full-btn { width: 100%; padding: 11px; }
 </style>

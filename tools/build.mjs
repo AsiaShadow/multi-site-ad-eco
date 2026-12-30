@@ -1,8 +1,8 @@
+import {identity} from './instance.mjs'
 import {mkdir,copyTree as cp,outputPath} from './project-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import {identity} from './instance.mjs'
 import {spawnSync,spawn} from 'node:child_process'
 import net from 'node:net'
 
@@ -15,6 +15,7 @@ const javaHome=process.env.ECO_JDK||spawnSync('javac',['-J-Dstderr.encoding=UTF-
 const jdk=exe=>javaHome?path.join(javaHome,'bin',exe+'.exe'):exe
 const repo=process.env.ECO_REPO||path.join(os.homedir(),'.m2/repository')
 const sites=['ads','mall','news','reels']
+const siteRoles={mall:'ADVERTISER',news:'PUBLISHER',reels:'PUBLISHER',ads:'PLATFORM'}
 const deps=JSON.parse(fs.readFileSync('tools/dependencies.json')).jars.map(j=>path.join(repo,j.file))
 const exec=(exe,args,cwd='.')=>{
  const run=spawnSync(exe,args,{cwd,windowsHide:true,stdio:'inherit'})
@@ -42,15 +43,17 @@ if(args.includes('stop')){
    const server=outputPath(base+'/conf/server.xml')
    fs.writeFileSync(server,fs.readFileSync(server,'utf8').replace('18285','18286').replace('18280','18281'))
  }
+ const runtimeKeys=qa?JSON.parse(fs.readFileSync('.runtime/qa-keys.json')):keys.sites
+ const dbPrefix=qa?'eco_qa_':'eco_'
  const selected=sites.filter(s=>args.includes(s))
  const list=selected.length?selected:sites
- if(qa){
+ if(qa&&!args.includes("compile")){
    const credentials=JSON.parse(fs.readFileSync('.runtime/qa-keys.json'))
    for(const site of sites){
      const target=outputPath(path.join(base,'webapps',site))
      const src=outputPath(path.join('.runtime/tomcat/webapps',site))
      cp(src,target,true)
-     const props={origin,jdbc:'jdbc:mysql://127.0.0.1:18336/eco_qa_'+site+'?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai',user:'eco_qa_'+site,...credentials[site]}
+     const props={origin,networkRole:siteRoles[site],jdbc:'jdbc:mysql://127.0.0.1:18336/eco_qa_'+site+'?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai',user:'eco_qa_'+site,...credentials[site]}
      if(site==='ads')for(const s of sites)props['key.'+s]=credentials[s].key
      fs.writeFileSync(outputPath(target+'/WEB-INF/runtime.properties'),Object.entries(props).map(kv=>kv.join('=')).join('\n'))
    }
@@ -70,8 +73,8 @@ if(args.includes('stop')){
      for(const lib of deps)cp(lib,inf+'/lib/'+path.basename(lib))
      const files=javaFiles(site+'/src/main/java')
      if(files.length)javac(files,inf+'/classes',[shared])
-     const props={origin:'http://localhost:18280',jdbc:'jdbc:mysql://127.0.0.1:18336/eco_'+site+'?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai',user:'eco_'+site,...keys.sites[site]}
-     if(site==='ads')for(const s of sites)props['key.'+s]=keys.sites[s].key
+     const props={origin,networkRole:siteRoles[site],jdbc:'jdbc:mysql://127.0.0.1:18336/'+dbPrefix+site+'?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai',user:dbPrefix+site,...runtimeKeys[site]}
+     if(site==='ads')for(const s of sites)props['key.'+s]=runtimeKeys[s].key
      fs.writeFileSync(outputPath(inf+'/runtime.properties'),Object.entries(props).map(kv=>kv.join('=')).join('\n'))
      if(site==='news'||site==='reels')cp('common/sdk.js',target+'/sdk.js')
      console.log('Compiled '+site)

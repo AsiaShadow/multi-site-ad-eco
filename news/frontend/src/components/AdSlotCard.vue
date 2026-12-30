@@ -6,6 +6,7 @@ import { newsSession } from '../stores/session'
 
 const props = defineProps<{
   slotName: 'NEWS_FEED' | 'NEWS_BOTTOM'
+  context?: string
   refreshKey?: string | number
 }>()
 
@@ -19,7 +20,7 @@ let requestSeq = 0
 const attributionText = computed(() => {
   if (!ad.value) return ''
   if (ad.value.reason && ad.value.reason.trim()) return ad.value.reason.trim()
-  if (ad.value.matched === true) return '根据你的近期浏览偏好推荐'
+  if (ad.value.matched === true) return '根据你的偏好推荐'
   return '精选品牌推广'
 })
 
@@ -39,7 +40,7 @@ async function loadAd() {
   clearObserve()
   dismissed.value = false
   ad.value = null
-  const result = await requestEcoAdWithTimeout(props.slotName, 800)
+  const result = await requestEcoAdWithTimeout(props.slotName, 800, props.context)
   if (seq !== requestSeq) return
   if (!result || !result.title) {
     ad.value = null
@@ -62,18 +63,17 @@ function onAdImgError(e: Event) {
   }
 }
 
-function handleAdClick() {
+// 仅在用户主动点击标题或明确落地按钮时触发广告点击与跳转，点击卡片空白/关闭/原因不误触发
+function handleExplicitClick() {
   if (!ad.value) return
   const eco = (window as any).Eco
   if (eco && typeof eco.click === 'function') {
     eco.click(ad.value)
-  } else if (ad.value.url) {
-    window.open(ad.value.url, '_blank')
+
   }
 }
 
-function dismissAd(e: Event) {
-  e.stopPropagation()
+function dismissAd() {
   clearObserve()
   dismissed.value = true
 }
@@ -101,9 +101,6 @@ onBeforeUnmount(() => {
     :class="['eco-ad-card', slotName === 'NEWS_BOTTOM' ? 'bottom-variant' : 'feed-variant']"
     role="region"
     aria-label="品牌推广"
-    tabindex="0"
-    @click="handleAdClick"
-    @keydown.enter="handleAdClick"
   >
     <div class="ad-thumb-wrap">
       <img :src="ad.image" :alt="ad.title" class="ad-thumb" @error="onAdImgError" />
@@ -111,25 +108,33 @@ onBeforeUnmount(() => {
     </div>
     <div class="ad-body">
       <div class="ad-top-row">
-        <span class="ad-brand">{{ ad.brand || '星选商城' }}</span>
+        <span class="ad-brand">{{ ad.brand || '品牌推广' }}</span>
         <span v-if="ad.category" :class="['ch-badge', `ch-${ad.category}`]">
           {{ CHANNEL_LABELS[ad.category] || ad.category }}
         </span>
-        <button class="ad-close" aria-label="收起广告" title="收起此推广" @click="dismissAd">
+        <button type="button" class="ad-close" aria-label="收起广告" title="收起此推广" @click="dismissAd">
           <NewsIcon name="close" :size="12" />
           <span>关闭</span>
         </button>
       </div>
-      <h3 class="ad-title">{{ ad.title }}</h3>
+      <h3
+        class="ad-title"
+        role="button"
+        tabindex="0"
+        @click="handleExplicitClick"
+        @keydown.enter="handleExplicitClick"
+      >
+        {{ ad.title }}
+      </h3>
       <div class="ad-foot">
         <span :class="['ad-hint', { matched: ad.matched === true }]">
           <NewsIcon v-if="ad.matched === true" name="sparkles" :size="12" />
           <span>{{ attributionText }}</span>
         </span>
-        <span class="ad-cta">
-          <span>了解详情</span>
+        <button type="button" class="ad-cta-btn" @click="handleExplicitClick">
+          <span>查看商品 · {{ ad.brand || '星选商城' }}</span>
           <NewsIcon name="arrow-right" :size="13" />
-        </span>
+        </button>
       </div>
     </div>
   </article>
@@ -145,11 +150,9 @@ onBeforeUnmount(() => {
   background: #ffffff;
   border: 1px solid #e7dfd1;
   border-left: 3px solid #d97706;
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }
 .eco-ad-card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--shadow-md);
   border-color: #d6c5ab;
 }
@@ -206,7 +209,9 @@ onBeforeUnmount(() => {
   font-weight: 800;
   line-height: 1.38;
   color: var(--ink);
+  cursor: pointer;
 }
+.ad-title:hover { color: var(--crimson); }
 .ad-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ad-hint {
   display: inline-flex;
@@ -216,14 +221,21 @@ onBeforeUnmount(() => {
   color: var(--ink-3);
 }
 .ad-hint.matched { color: #b45309; font-weight: 600; }
-.ad-cta {
+.ad-cta-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 700;
+  gap: 5px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
   color: var(--crimson);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
 }
+.ad-cta-btn:hover { background: var(--crimson); color: #fff; border-color: var(--crimson); }
 @media (max-width: 680px) {
   .eco-ad-card, .bottom-variant { grid-template-columns: 1fr; gap: 12px; }
 }

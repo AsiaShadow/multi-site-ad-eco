@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+ <defs>
+ <linearGradient id="paint"><stop stop-color="#15202d"/><stop offset=".09" stop-color="#00786a"/><stop offset=".5" stop-color="#00786a"/><stop offset="1" stop-color="#14212a"/></linearGradient>
+ <linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#17354d"/><stop offset=".54" stop-color="#196779"/><stop offset="1" stop-color="#1d0d36"/></linearGradient>
+ <linearGradient id="scene" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#00786a" stop-opacity=".22"/></linearGradient>
+ <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.7" fill="#131b21" opacity=".65"/></pattern>
+ <radialGradient id="shadow"><stop stop-opacity=".24"/><stop offset="1" stop-opacity="0"/></radialGradient></defs>
+ <rect width="600" height="600" fill="#f9f8f6"/><rect width="600" height="600" fill="url(#scene)"/>
+ <ellipse cx="308" cy="512" rx="208" ry="22" fill="url(#shadow)"/>
+ <g transform="rotate(-7 300 290)" font-family="Arial,sans-serif" font-weight="900"><rect x="176" y="126" width="220" height="330" rx="40" fill="#23242a"/><rect x="175" y="162" width="220" height="263" fill="url(#paint)"/><rect x="204" y="98" width="160" height="42" rx="7" fill="#25282b"/><path d="M365 147H470V450H365Z" fill="#272828"/><path d="M453 159V445" stroke="#ece2ca" stroke-dasharray="9 11" stroke-width="14"/><text x="191" y="309" font-size="82" fill="#fff">400</text><text x="196" y="356" font-size="18" fill="#fff">COLOR FILM / 36</text></g></svg>

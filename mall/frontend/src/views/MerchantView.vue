@@ -318,10 +318,6 @@ watch(() => session.me.role, loadAll)
           <button class="btn btn-primary btn-sm" @click="openCreateProduct">
             <Icon name="plus" :size="14" /> 发布新商品
           </button>
-          <a href="/ads/" class="btn btn-accent btn-sm">
-            <span>进入聚量智投</span>
-            <Icon name="external" :size="13" />
-          </a>
         </div>
       </div>
 

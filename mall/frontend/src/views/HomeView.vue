@@ -1,20 +1,30 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, CATEGORY_LABELS, type Product } from '../api/client'
+import { api, CATEGORY_LABELS, type HistoryItem, type Product } from '../api/client'
 import Icon from '../components/Icon.vue'
+import { isInCompare, toggleCompareItem } from '../stores/compare'
 import {
   notify,
   refreshCart,
-  reportBehaviorIfLinked,
-  session,
-  startPersonalizationLink
+  reportBehaviorIfAllowed,
+  session
 } from '../stores/session'
 
 const route = useRoute()
 const router = useRouter()
 
 const products = ref<Product[]>([])
+const visibleCount=ref(20)
+const visibleProducts=computed(()=>products.value.slice(0,visibleCount.value))
+function showMore(){
+  visibleCount.value+=20
+  history.replaceState({...history.state,catalogSize:visibleCount.value},'')
+}
+const collections=computed(()=>['随行运动水杯','桌面蓝牙音箱','彩色负片 400','山系搪瓷杯','轻量速干短袖','黑胶唱机','可变减光镜','暖光营地灯'].map((name,i)=>{
+  const item=products.value.find(p=>p.coverImage==='/mall/images/collection-'+i+'.svg')
+  return {name,img:item?.coverImage}
+}).filter(t=>t.img&&t.name))
 const loading = ref(true)
 const errorMsg = ref('')
 
@@ -23,6 +33,8 @@ const keyword = ref<string>('')
 const sort = ref<string>('default')
 const minPrice = ref<string>('')
 const maxPrice = ref<string>('')
+const priceOpen = ref(false)
+const inStockOnly = ref<boolean>(false)
 
 const categories = [
   { key: 'all', label: '全部严选' },
@@ -33,58 +45,52 @@ const categories = [
 ]
 
 const pricePresets = [
-  { label: '不限价格', min: '', max: '' },
+  { label: '不限', min: '', max: '' },
   { label: '¥1000内', min: '', max: '1000' },
-  { label: '¥1000-3000', min: '1000', max: '3000' },
+  { label: '¥1000–3000', min: '1000', max: '3000' },
   { label: '¥3000+', min: '3000', max: '' }
 ]
 
-const heroSpotlights = [
-  {
-    id: 1,
-    shortLabel: '疾风跑鞋',
-    tag: '运动竞速 · 旗舰新品',
-    title: '疾风 Pro 4 全掌碳板跑鞋',
-    sub: '198g 轻量结构 · 超临界回弹中底',
-    price: '¥1,299',
-    img: '/mall/images/prod-1-shoe.jpg'
-  },
-  {
-    id: 2,
-    shortLabel: '声域耳机',
-    tag: '旗舰声学 · 深度降噪',
-    title: '声域 QuietMax 降噪头戴耳机',
-    sub: '48dB 宽频自适应降噪 · 60小时续航',
-    price: '¥2,199',
-    img: '/mall/images/prod-2-headphone.jpg'
-  },
-  {
-    id: 3,
-    shortLabel: '光影微单',
-    tag: '专业影像 · 全画幅',
-    title: '光影 Alpha-7R 微单套机',
-    sub: '6100万像素 · AI 实时眼控对焦',
-    price: '¥14,999',
-    img: '/mall/images/prod-3-camera.jpg'
-  },
-  {
-    id: 4,
-    shortLabel: '山脊帐篷',
-    tag: '轻量山野 · 高山营地',
-    title: '山脊 AirDome 2 双人露营帐篷',
-    sub: '整重仅 1.38kg · 抗 8 级山风',
-    price: '¥1,899',
-    img: '/mall/images/prod-4-tent.jpg'
-  }
+// Use current product data so price changes and delisting reach the featured area.
+const spotlightConfig = [
+  {id:1,shortLabel:'疾风跑鞋',tag:'运动竞速 · 旗舰碳板'},
+  {id:2,shortLabel:'QuietMax',tag:'旗舰声学 · 深度静界'},
+  {id:3,shortLabel:'Alpha-7R',tag:'专业影像 · 高像素全画幅'},
+  {id:4,shortLabel:'AirDome 2',tag:'轻量化山野 · 高山营地'}
 ]
-
+const heroSpotlights = computed(() => spotlightConfig.flatMap(config => {
+  const p=products.value.find(x=>x.id===config.id && x.status==='ON_SALE' && x.stock>0)
+  return p ? [{...p,...config,sub:p.subtitle,img:p.coverImage,origPrice:p.originalPrice}] : []
+}))
 const activeIndex = ref(0)
-const activeHero = computed(() => heroSpotlights[activeIndex.value])
+const activeHero = computed(() => heroSpotlights.value[activeIndex.value] || heroSpotlights.value[0])
+const hovering = ref(false)
+const recentAvailable = computed(() =>
+  session.recentHistory.filter((h) => h.available).slice(0, 6)
+)
 const hasActiveFilters = computed(
-  () => category.value !== 'all' || !!keyword.value || !!minPrice.value || !!maxPrice.value || sort.value !== 'default'
+  () =>
+    category.value !== 'all' ||
+    !!keyword.value ||
+    !!minPrice.value ||
+    !!maxPrice.value ||
+    sort.value !== 'default' ||
+    inStockOnly.value
 )
 
+function syncFilters() {
+  const query:Record<string,string>={}
+  if(keyword.value)query.q=keyword.value
+  if(category.value!=='all')query.category=category.value
+  if(sort.value!=='default')query.sort=sort.value
+  if(minPrice.value!=='')query.min=String(minPrice.value)
+  if(maxPrice.value!=='')query.max=String(maxPrice.value)
+  if(inStockOnly.value)query.stock='1'
+  void router.replace({path:'/',query})
+}
+let requestId = 0
 async function loadProducts() {
+  const current = ++requestId
   loading.value = true
   errorMsg.value = ''
   try {
@@ -93,25 +99,31 @@ async function loadProducts() {
       q: keyword.value,
       sort: sort.value,
       minPrice: minPrice.value,
-      maxPrice: maxPrice.value
+      maxPrice: maxPrice.value,
+      inStock: inStockOnly.value ? 'true' : undefined
     })
-    products.value = res.items
+    if(current===requestId)products.value = res.items
   } catch (e: any) {
-    errorMsg.value = e.message || '加载商品列表失败'
+    if(current===requestId)errorMsg.value = e.message || '加载商品列表失败'
   } finally {
-    loading.value = false
+    if(current===requestId)loading.value = false
   }
 }
 
 function selectCategory(key: string) {
   category.value = key
-  loadProducts()
+  syncFilters()
 }
 
 function applyPricePreset(min: string, max: string) {
   minPrice.value = min
   maxPrice.value = max
-  loadProducts()
+  syncFilters()
+}
+
+function toggleInStock() {
+  inStockOnly.value = !inStockOnly.value
+  syncFilters()
 }
 
 function resetFilters() {
@@ -120,8 +132,9 @@ function resetFilters() {
   sort.value = 'default'
   minPrice.value = ''
   maxPrice.value = ''
-  router.replace({ path: '/' })
-  loadProducts()
+  inStockOnly.value = false
+  priceOpen.value=false
+  syncFilters()
 }
 
 async function handleToggleFav(p: Product, e: Event) {
@@ -137,7 +150,7 @@ async function handleToggleFav(p: Product, e: Event) {
     p.favorited = res.favorited
     if (res.favorited) {
       notify(`已收藏「${p.title}」`, 'success')
-      reportBehaviorIfLinked(p.id, p.category, 'FAVORITE')
+      reportBehaviorIfAllowed(p.id, p.category, 'FAVORITE')
     } else {
       notify('已取消收藏', 'info')
     }
@@ -149,6 +162,11 @@ async function handleToggleFav(p: Product, e: Event) {
 async function handleQuickCart(p: Product, e: Event) {
   e.preventDefault()
   e.stopPropagation()
+  if (p.status !== 'ON_SALE' || p.stock <= 0) {
+    notify(p.status !== 'ON_SALE' ? '该商品已下架' : '该商品暂时缺货', 'info')
+    return
+  }
+  if(p.specsJson?.includes('"options"')){await router.push('/product/'+p.id);return}
   if (session.me.id <= 0) {
     session.authOpen = true
     notify('请先登录后加入购物袋', 'info')
@@ -158,16 +176,48 @@ async function handleQuickCart(p: Product, e: Event) {
     await api.addToCart(p.id, '标准款', 1)
     await refreshCart()
     notify(`已加入购物袋：${p.title}`, 'success')
-    reportBehaviorIfLinked(p.id, p.category, 'ADD_CART')
+    reportBehaviorIfAllowed(p.id, p.category, 'ADD_CART')
   } catch (err: any) {
     notify(err.message || '加入失败', 'error')
   }
 }
 
+function handleToggleCompare(p: Pick<Product, 'id' | 'title' | 'coverImage' | 'price' | 'category'>, e: Event) {
+  e.preventDefault()
+  e.stopPropagation()
+  toggleCompareItem({
+    id: p.id,
+    title: p.title,
+    coverImage: p.coverImage,
+    price: p.price,
+    category: p.category
+  })
+}
+
+function handleHistoryCompare(h: HistoryItem, e: Event) {
+  e.preventDefault()
+  e.stopPropagation()
+  toggleCompareItem({
+    id: h.id,
+    title: h.title,
+    coverImage: h.image,
+    price: h.price ?? null,
+    category: h.category
+  })
+}
+
+function priceDeltaText(h: HistoryItem): { label: string; kind: 'drop' | 'rise' } | null {
+  if (h.price == null || h.lastPrice == null) return null
+  const diff = Number((h.price - h.lastPrice).toFixed(2))
+  if (diff < 0) return { label: `降 ¥${Math.abs(diff).toLocaleString('zh-CN')}`, kind: 'drop' }
+  if (diff > 0) return { label: `涨 ¥${diff.toLocaleString('zh-CN')}`, kind: 'rise' }
+  return null
+}
+
 function discountLabel(p: Product): string {
   if (!p.originalPriceCents || p.originalPriceCents <= p.priceCents) return ''
   const off = Math.round(((p.originalPriceCents - p.priceCents) / p.originalPriceCents) * 100)
-  return off >= 5 ? `立省 ${off}%` : ''
+  return off >= 5 ? `省 ${off}%` : ''
 }
 
 function onImgError(e: Event) {
@@ -179,9 +229,19 @@ function onImgError(e: Event) {
 }
 
 watch(
-  () => route.query.q,
-  (q) => {
-    keyword.value = typeof q === 'string' ? q : ''
+  () => route.fullPath,
+  () => {
+    if(route.name!=='home')return
+    visibleCount.value=Number(history.state?.catalogSize)||20
+    const q=route.query
+    keyword.value = typeof q.q === 'string' ? q.q : ''
+    category.value = categories.find(c => c.key === q.category)?.key || 'all'
+    sort.value = ['popular','rating','price_asc','price_desc','newest'].find(v=>v===q.sort)||'default'
+    const price=(x:unknown)=>typeof x==='string' && /^\d{1,8}(\.\d{1,2})?$/.test(x)?x:''
+    minPrice.value=price(q.min)
+    maxPrice.value=price(q.max)
+    inStockOnly.value=q.stock==='1'
+    activeIndex.value=0
     loadProducts()
   },
   { immediate: true }
@@ -197,8 +257,9 @@ watch(
 let heroTimer: number | null = null
 onMounted(() => {
   heroTimer = window.setInterval(() => {
-    activeIndex.value = (activeIndex.value + 1) % heroSpotlights.length
-  }, 5500)
+    if (!document.hidden && !hovering.value && heroSpotlights.value.length && !document.querySelector('.hero-stage:focus-within') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      activeIndex.value = (activeIndex.value + 1) % heroSpotlights.value.length
+  }, 6000)
 })
 onBeforeUnmount(() => {
   if (heroTimer !== null) clearInterval(heroTimer)
@@ -207,42 +268,53 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="home-page">
-    <!-- Compact Editorial Flagship Hero (keeps product grid visible on mobile first screen) -->
-    <section v-if="!keyword" class="hero-wrap">
+    <!-- Boutique Editorial Flagship Hero (compact on mobile so products remain in first screen) -->
+    <section v-if="!hasActiveFilters && activeHero" class="hero-wrap" @mouseenter="hovering=true" @mouseleave="hovering=false">
       <div class="container">
-        <div class="hero-banner">
+        <div class="hero-stage">
           <div class="hero-copy">
             <span class="hero-kicker">{{ activeHero.tag }}</span>
             <h1>{{ activeHero.title }}</h1>
             <p class="hero-sub">{{ activeHero.sub }}</p>
 
-            <div class="hero-bottom">
-              <div class="hero-price">{{ activeHero.price }}</div>
-              <div class="hero-cta">
-                <router-link :to="`/product/${activeHero.id}`" class="btn btn-primary btn-sm">
-                  <span>立即选购</span>
-                  <Icon name="arrow-right" :size="14" />
-                </router-link>
-                <button
-                  v-if="session.me.id > 0 && !session.me.linked"
-                  class="btn btn-outline btn-sm"
-                  @click="startPersonalizationLink"
-                >
-                  <Icon name="sparkles" :size="14" />
-                  <span>关联个性化推荐</span>
-                </button>
-              </div>
+            <div class="hero-price-row">
+              <strong class="hero-price num">¥{{ activeHero.price.toLocaleString('zh-CN') }}</strong>
+              <span v-if="activeHero.origPrice>activeHero.price" class="hero-orig num">¥{{ activeHero.origPrice.toLocaleString('zh-CN') }}</span>
+            </div>
+
+            <div class="hero-cta">
+              <router-link :to="`/product/${activeHero.id}`" class="btn btn-accent btn-sm">
+                <span>探索旗舰详情</span>
+                <Icon name="arrow-right" :size="14" />
+              </router-link>
+              <button
+                type="button"
+                class="btn btn-hero-ghost btn-sm"
+                @click="
+                  toggleCompareItem({
+                    id: activeHero.id,
+                    title: activeHero.title,
+                    coverImage: activeHero.img,
+                    price: activeHero.price,
+                    category: activeHero.category
+                  })
+                "
+              >
+                <Icon :name="isInCompare(activeHero.id) ? 'check' : 'compare'" :size="14" />
+                <span>{{ isInCompare(activeHero.id) ? '已在对比栏' : '加入对比' }}</span>
+              </button>
             </div>
 
             <div class="hero-switcher" role="tablist" aria-label="精选轮播切换">
               <button
                 v-for="(item, idx) in heroSpotlights"
                 :key="item.id"
+                type="button"
                 :class="['sw-item', { active: idx === activeIndex }]"
                 :aria-selected="idx === activeIndex"
                 @click="activeIndex = idx"
               >
-                <span class="sw-idx">0{{ idx + 1 }}</span>
+                <span class="sw-idx num">0{{ idx + 1 }}</span>
                 <span class="sw-label">{{ item.shortLabel }}</span>
               </button>
             </div>
@@ -250,18 +322,64 @@ onBeforeUnmount(() => {
 
           <router-link :to="`/product/${activeHero.id}`" class="hero-visual">
             <img :src="activeHero.img" :alt="activeHero.title" class="hero-img" @error="onImgError" />
+            <div class="hero-vignette"></div>
           </router-link>
         </div>
       </div>
     </section>
 
-    <!-- Category + Filter Bar -->
+    <!-- Recently Viewed Revisit Shelf (supports price, lastPrice delta & visits count) -->
+    <section v-if="recentAvailable.length > 0 && !keyword" class="container recent-sec">
+      <div class="recent-head">
+        <h2>
+          <Icon name="clock" :size="15" />
+          <span>最近看过 · 价格与回访追踪</span>
+        </h2>
+        <router-link to="/history" class="recent-more">查看全部足迹 →</router-link>
+      </div>
+      <div class="recent-strip">
+        <router-link
+          v-for="h in recentAvailable"
+          :key="`${h.id}-${h.visitedAt}`"
+          :to="`/product/${h.id}`"
+          class="recent-card card"
+        >
+          <img :src="h.image" :alt="h.title" class="rc-img" @error="onImgError" />
+          <div class="rc-info">
+            <div class="rc-title">{{ h.title }}</div>
+            <div class="rc-meta">
+              <strong v-if="h.price != null" class="rc-price num">¥{{ h.price.toLocaleString('zh-CN') }}</strong>
+              <span
+                v-if="priceDeltaText(h)"
+                :class="['rc-delta', priceDeltaText(h)?.kind]"
+              >
+                {{ priceDeltaText(h)?.label }}
+              </span>
+              <span v-else-if="h.visits && h.visits > 1" class="rc-visits num">看过 {{ h.visits }} 次</span>
+              <span v-else class="rc-time">{{ h.visitedAt.slice(5, 16) }}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            :class="['rc-cmp', { active: isInCompare(h.id) }]"
+            :title="isInCompare(h.id) ? '移出对比' : '加入对比'"
+            :aria-label="isInCompare(h.id) ? '移出对比' : '加入对比'"
+            @click="handleHistoryCompare(h, $event)"
+          >
+            <Icon :name="isInCompare(h.id) ? 'check' : 'compare'" :size="13" />
+          </button>
+        </router-link>
+      </div>
+    </section>
+
+    <!-- Curated Filter & Sort Bar -->
     <section class="container filter-section">
       <div class="filter-bar card">
         <div class="cat-pills" role="tablist" aria-label="商品分类">
           <button
             v-for="c in categories"
             :key="c.key"
+            type="button"
             :class="['cat-pill', { active: category === c.key }]"
             :aria-selected="category === c.key"
             @click="selectCategory(c.key)"
@@ -270,11 +388,15 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="filter-controls">
+        <div class="filter-controls" :class="{ 'price-open': priceOpen }">
+          <button type="button" class="price-toggle stock-pill" :class="{ active: minPrice || maxPrice }" :aria-expanded="priceOpen" @click="priceOpen = !priceOpen">
+            {{ minPrice || maxPrice ? '价格已筛选' : '价格' }} {{ priceOpen ? '−' : '＋' }}
+          </button>
           <div class="preset-chips">
             <button
               v-for="pr in pricePresets"
               :key="pr.label"
+              type="button"
               :class="['pr-chip', { active: minPrice === pr.min && maxPrice === pr.max }]"
               @click="applyPricePreset(pr.min, pr.max)"
             >
@@ -290,9 +412,9 @@ onBeforeUnmount(() => {
               class="mini-input"
               placeholder="最低价"
               aria-label="最低价"
-              @change="loadProducts"
+              @change="syncFilters"
             />
-            <span class="dash">-</span>
+            <span class="dash">–</span>
             <input
               v-model="maxPrice"
               type="number"
@@ -300,31 +422,49 @@ onBeforeUnmount(() => {
               class="mini-input"
               placeholder="最高价"
               aria-label="最高价"
-              @change="loadProducts"
+              @change="syncFilters"
             />
           </div>
 
-          <select v-model="sort" class="sort-select" @change="loadProducts" aria-label="排序方式">
+          <button
+            type="button"
+            :class="['stock-pill', { active: inStockOnly }]"
+            @click="toggleInStock"
+          >
+            <Icon v-if="inStockOnly" name="check" :size="12" />
+            <span>仅看现货</span>
+          </button>
+
+          <select v-model="sort" class="sort-select" aria-label="排序方式" @change="syncFilters">
             <option value="default">综合推荐</option>
             <option value="popular">销量优先</option>
+            <option value="rating">好评优先</option>
             <option value="price_asc">价格从低到高</option>
             <option value="price_desc">价格从高到低</option>
             <option value="newest">最新上架</option>
           </select>
 
-          <button v-if="hasActiveFilters" class="btn btn-ghost btn-sm" @click="resetFilters">
+          <button v-if="hasActiveFilters" type="button" class="btn btn-ghost btn-sm" @click="resetFilters">
             重置
           </button>
         </div>
       </div>
 
+      <nav aria-label="新品系列" class="collections" v-if="!hasActiveFilters&&collections.length">
+        <strong>新品系列</strong>
+        <router-link v-for="t in collections" :key="t.name" :to="{path:'/',query:{q:t.name}}">
+          <img :src="t.img" alt=""/>{{t.name}}
+        </router-link>
+      </nav>
       <div class="result-bar">
         <span v-if="keyword">
-          关键词 “<strong>{{ keyword }}</strong>” 共找到 <strong>{{ products.length }}</strong> 件商品
+          关键词 “<strong>{{ keyword }}</strong>” 共找到 <strong class="num">{{ products.length }}</strong> 件严选商品
         </span>
         <span v-else>
-          {{ CATEGORY_LABELS[category] || '全部严选' }} · 共 <strong>{{ products.length }}</strong> 件现货
+          {{ CATEGORY_LABELS[category] || '全部严选' }} · 共 <strong class="num">{{ products.length }}</strong> 件在售商品
+          <span v-if="inStockOnly">（仅显示有货）</span>
         </span>
+        <span class="tip-compare">点击卡片「对比」可任选 2–4 件参数横评</span>
       </div>
     </section>
 
@@ -338,7 +478,7 @@ onBeforeUnmount(() => {
         <span class="empty-ico"><Icon name="alert" :size="26" /></span>
         <h3>商品加载遇到问题</h3>
         <p>{{ errorMsg }}</p>
-        <button class="btn btn-primary btn-sm" @click="loadProducts">
+        <button type="button" class="btn btn-primary btn-sm" @click="loadProducts">
           <Icon name="refresh" :size="14" /> 重新加载
         </button>
       </div>
@@ -346,198 +486,260 @@ onBeforeUnmount(() => {
       <div v-else-if="products.length === 0" class="empty-card card">
         <span class="empty-ico"><Icon name="search" :size="26" /></span>
         <h3>未找到符合条件的商品</h3>
-        <p>试试放宽价格区间或切换其他品类浏览</p>
-        <button class="btn btn-outline btn-sm" @click="resetFilters">查看全部商品</button>
+        <p>可尝试更换搜索词、放宽价格区间或查看全部严选品类</p>
+        <button type="button" class="btn btn-primary btn-sm" @click="resetFilters">查看全部商品</button>
       </div>
 
-      <div v-else class="prod-grid">
+      <div v-else class="prod-grid" data-products-ready>
         <router-link
-          v-for="p in products"
+          v-for="(p, i) in visibleProducts"
           :key="p.id"
           :to="`/product/${p.id}`"
           class="prod-card card"
         >
           <div class="img-box">
-            <img :src="p.coverImage" :alt="p.title" loading="lazy" class="prod-img" @error="onImgError" />
+            <img :src="p.coverImage" :alt="p.title" :loading="i < 4 ? 'eager' : 'lazy'" class="prod-img" @error="onImgError" />
             <span :class="['badge cat-badge', `badge-${p.category}`]">
               {{ CATEGORY_LABELS[p.category] || p.category }}
             </span>
-            <span v-if="discountLabel(p)" class="sale-tag">{{ discountLabel(p) }}</span>
+            <div class="img-bottom-tags">
+              <span v-if="discountLabel(p)" class="sale-tag">{{ discountLabel(p) }}</span>
+              <span v-if="p.stock <= 0" class="stock-tag out">暂时缺货</span>
+              <span v-else-if="p.stock <= 50" class="stock-tag low">仅剩 {{ p.stock }} 件</span>
+            </div>
             <button
+              type="button"
               :class="['fav-btn', { active: p.favorited }]"
               :aria-label="p.favorited ? '取消收藏' : '收藏商品'"
               :title="p.favorited ? '取消收藏' : '收藏商品'"
               @click="handleToggleFav(p, $event)"
             >
-              <Icon :name="p.favorited ? 'heart-fill' : 'heart'" :size="16" />
+              <Icon :name="p.favorited ? 'heart-fill' : 'heart'" :size="15" />
             </button>
           </div>
 
           <div class="prod-body">
+            <div class="meta-top">
+              <span class="rating-mini num">
+                <Icon name="star" :size="12" class="star-ico" />
+                {{ p.rating.toFixed(1) }}
+              </span>
+              <span class="sales-mini num">已售 {{ p.salesCount }}</span>
+            </div>
+
             <h3 class="prod-title">{{ p.title }}</h3>
             <p class="prod-sub">{{ p.subtitle }}</p>
+
             <div class="prod-tags">
               <span v-for="t in p.tagList.slice(0, 3)" :key="t" class="tag-chip">{{ t }}</span>
             </div>
+
             <div class="prod-foot">
               <div class="price-col">
-                <span class="price-now">¥{{ p.price.toLocaleString('zh-CN') }}</span>
-                <span v-if="p.originalPrice > p.price" class="price-orig">
+                <span class="price-now num">¥{{ p.price.toLocaleString('zh-CN') }}</span>
+                <span v-if="p.originalPrice > p.price" class="price-orig num">
                   ¥{{ p.originalPrice.toLocaleString('zh-CN') }}
                 </span>
               </div>
-              <div class="meta-right">
-                <span class="sales">已售 {{ p.salesCount }}</span>
-                <button class="bag-mini" title="加入购物袋" @click="handleQuickCart(p, $event)">
+
+              <div class="card-acts">
+                <button
+                  type="button"
+                  :class="['compare-add', { active: isInCompare(p.id) }]"
+                  :title="isInCompare(p.id) ? '点击移出对比栏' : '加入商品对比（2-4件）'"
+                  @click="handleToggleCompare(p, $event)"
+                >
+                  <Icon :name="isInCompare(p.id) ? 'check' : 'compare'" :size="12" />
+                  <span>{{ isInCompare(p.id) ? '已加对比' : '对比' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="bag-mini"
+                  :disabled="p.stock <= 0"
+                  :title="p.specsJson?.includes('options')?'选择商品规格':'加入购物袋'"
+                  @click="handleQuickCart(p, $event)"
+                >
                   <Icon name="plus" :size="12" />
-                  <span>加购</span>
+                  <span>{{ p.stock <= 0 ? '缺货' : p.specsJson?.includes('options')?'选规格':'加购' }}</span>
                 </button>
               </div>
             </div>
           </div>
         </router-link>
       </div>
+      <div v-if="!loading&&!errorMsg&&products.length>visibleCount" class="more-items">
+        <progress :value="visibleCount" :max="products.length"/>
+        <span>已浏览 {{visibleCount}} / {{products.length}} 件商品</span>
+        <button type="button" class="btn btn-outline" @click="showMore">再看 {{Math.min(20,products.length-visibleCount)}} 件</button>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.hero-wrap {
-  padding: 18px 0 6px;
-}
-.hero-banner {
+.collections{display:flex;align-items:center;gap:20px;overflow:auto;padding:14px 0 2px;white-space:nowrap;font-size:13px;scrollbar-width:thin;scroll-snap-type:x proximity}
+.collections strong,.collections a{flex:none;scroll-snap-align:start}.collections a{display:flex;align-items:center;gap:7px;color:var(--ink-2);scroll-snap-align:start}
+.collections a:hover{color:var(--accent)}.collections img{flex:none;width:38px;height:38px;border-radius:50%;object-fit:cover}
+.more-items{display:grid;gap:12px;justify-items:center;color:var(--ink-2);padding:32px 0;font-size:13px}
+.more-items progress{width:160px;height:4px;accent-color:var(--ink)}
+.hero-wrap { padding: 18px 0 8px; }
+.hero-stage {
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 20px;
+  grid-template-columns: 1.08fr 1fr;
+  background: #141517;
+  color: #fff;
+  border-radius: 22px;
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
-  min-height: 278px;
+  box-shadow: var(--shadow-md);
+  min-height: 292px;
 }
 .hero-copy {
-  padding: 28px 32px 22px;
+  padding: 28px 34px 22px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: linear-gradient(135deg, #ffffff 0%, #f8f8f6 100%);
+  background: radial-gradient(circle at 12% 18%, rgba(217, 45, 32, 0.2) 0%, #141517 58%);
 }
 .hero-kicker {
   display: inline-block;
   align-self: flex-start;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-  background: var(--accent-soft);
+  letter-spacing: 0.08em;
+  color: #fda4af;
+  background: rgba(217, 45, 32, 0.18);
+  border: 1px solid rgba(253, 164, 175, 0.22);
   padding: 3px 10px;
   border-radius: 999px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 .hero-copy h1 {
   font-size: clamp(22px, 2.5vw, 31px);
   line-height: 1.2;
   letter-spacing: -0.02em;
   font-weight: 800;
-  color: var(--ink);
+  color: #fff;
 }
 .hero-sub {
-  margin-top: 8px;
-  font-size: 14px;
-  color: var(--ink-2);
+  margin-top: 9px;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.5;
 }
-.hero-bottom {
-  margin-top: 18px;
+.hero-price-row {
+  margin-top: 16px;
   display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
 }
-.hero-price {
-  font-size: 24px;
-  font-weight: 800;
-  color: var(--accent);
-  letter-spacing: -0.02em;
-}
+.hero-price { font-size: 26px; font-weight: 800; color: #fff; letter-spacing: -0.02em; }
+.hero-orig { font-size: 13.5px; color: rgba(255, 255, 255, 0.45); text-decoration: line-through; }
 .hero-cta {
+  margin-top: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
+.btn-hero-ghost {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.btn-hero-ghost:hover { background: rgba(255, 255, 255, 0.18); }
+
 .hero-switcher {
   margin-top: 22px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 .sw-item {
   border: 1px solid transparent;
-  background: transparent;
-  padding: 7px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 7px 9px;
   border-radius: 10px;
   text-align: left;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--ink-2);
+  color: rgba(255, 255, 255, 0.65);
   transition: all 0.16s;
 }
-.sw-item:hover {
-  background: var(--surface-soft);
-  color: var(--ink);
-}
-.sw-item.active {
-  background: var(--ink);
-  color: #fff;
-}
-.sw-idx {
-  font-size: 10.5px;
-  font-weight: 700;
-  opacity: 0.65;
-}
-.sw-label {
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.sw-item:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.sw-item.active { background: #fff; color: var(--ink); }
+.sw-idx { font-size: 10.5px; font-weight: 700; opacity: 0.6; }
+.sw-label { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .hero-visual {
   position: relative;
   overflow: hidden;
-  background: var(--surface-soft);
-  min-height: 278px;
+  background: #1c1e22;
+  min-height: 292px;
 }
-.hero-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.5s ease;
-}
-.hero-visual:hover .hero-img {
-  transform: scale(1.03);
+.hero-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.55s ease; }
+.hero-visual:hover .hero-img { transform: scale(1.03); }
+.hero-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(20, 21, 23, 0.45) 0%, transparent 24%);
 }
 
-.filter-section {
-  margin-top: 16px;
+/* Recently Viewed Strip */
+.recent-sec { margin-top: 18px; }
+.recent-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.recent-head h2 { display: flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 800; }
+.recent-more { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.recent-more:hover { color: var(--accent); }
+.recent-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.recent-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  transition: border-color 0.15s, transform 0.15s;
 }
+.recent-card:hover { border-color: var(--ink); transform: translateY(-1px); }
+.rc-img { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; flex-shrink: 0; background: var(--surface-soft); }
+.rc-info { min-width: 0; flex: 1; }
+.rc-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; flex-wrap: wrap; }
+.rc-price { font-size: 12.5px; color: var(--accent); }
+.rc-delta { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px; }
+.rc-delta.drop { background: var(--emerald-soft); color: var(--emerald); }
+.rc-delta.rise { background: var(--amber-soft); color: var(--amber); }
+.rc-visits { font-size: 11px; color: var(--ink-2); background: var(--surface-soft); padding: 1px 6px; border-radius: 5px; }
+.rc-time { font-size: 11px; color: var(--ink-3); }
+.rc-cmp {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rc-cmp:hover { border-color: var(--ink); color: var(--ink); }
+.rc-cmp.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* Filter Bar */
+.filter-section { margin-top: 18px; }
 .filter-bar {
-  padding: 12px 16px;
+  padding: 13px 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
-.cat-pills {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+.cat-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .cat-pill {
   padding: 7px 14px;
   border-radius: 999px;
@@ -549,26 +751,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: all 0.16s;
 }
-.cat-pill:hover {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-.cat-pill.active {
-  background: var(--ink);
-  color: #fff;
-  border-color: var(--ink);
-}
-.filter-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.preset-chips {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
+.cat-pill:hover { border-color: var(--ink); color: var(--ink); }
+.cat-pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.filter-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .pr-chip {
   border: 1px solid transparent;
   background: var(--surface-soft);
@@ -578,35 +765,33 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s;
 }
-.pr-chip:hover {
-  color: var(--ink);
-}
-.pr-chip.active {
-  background: #fff;
-  color: var(--ink);
-  border-color: var(--ink);
-}
-.price-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
+.pr-chip.active { background: #fff; color: var(--ink); border-color: var(--ink); }
+.price-group { display: flex; align-items: center; gap: 5px; }
 .mini-input {
-  width: 78px;
-  padding: 6px 9px;
+  width: 74px;
+  padding: 6px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 12.5px;
   outline: none;
 }
-.mini-input:focus {
-  border-color: var(--ink);
+.mini-input:focus { border-color: var(--ink); }
+.dash { color: var(--ink-3); }
+.stock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.dash {
-  color: var(--ink-3);
-}
+.stock-pill.active { background: var(--emerald-soft); border-color: var(--emerald); color: var(--emerald); }
 .sort-select {
   padding: 6px 11px;
   border-radius: 8px;
@@ -618,24 +803,27 @@ onBeforeUnmount(() => {
 }
 .result-bar {
   margin-top: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   font-size: 12.5px;
   color: var(--ink-3);
 }
-.result-bar strong {
-  color: var(--ink);
-}
+.result-bar strong { color: var(--ink); }
+.tip-compare { font-size: 12px; color: var(--ink-3); }
 
-.grid-section {
-  margin-top: 12px;
-}
+/* Product Grid */
+.grid-section { margin-top: 14px; }
 .prod-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
 }
 .skeleton-card {
-  height: 340px;
-  background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%);
+  height: 360px;
+  background: linear-gradient(90deg, #efede8 25%, #e5e2db 50%, #efede8 75%);
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite;
 }
@@ -644,7 +832,7 @@ onBeforeUnmount(() => {
   100% { background-position: -200% 0; }
 }
 .empty-card {
-  padding: 52px 20px;
+  padding: 56px 20px;
   text-align: center;
   color: var(--ink-2);
   display: flex;
@@ -653,8 +841,8 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 .empty-ico {
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   background: var(--surface-soft);
   color: var(--ink-3);
@@ -671,7 +859,7 @@ onBeforeUnmount(() => {
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .prod-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
   box-shadow: var(--shadow-md);
   border-color: var(--border-strong);
 }
@@ -681,31 +869,33 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   overflow: hidden;
 }
-.prod-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.35s ease;
-}
-.prod-card:hover .prod-img {
-  transform: scale(1.04);
-}
-.cat-badge {
-  position: absolute;
-  left: 10px;
-  top: 10px;
-}
-.sale-tag {
+.prod-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
+.prod-card:hover .prod-img { transform: scale(1.045); }
+.cat-badge { position: absolute; left: 10px; top: 10px; }
+.img-bottom-tags {
   position: absolute;
   left: 10px;
   bottom: 10px;
-  background: rgba(17, 19, 21, 0.84);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sale-tag {
+  background: rgba(20, 21, 23, 0.86);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 6px;
 }
+.stock-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.stock-tag.low { background: rgba(255, 251, 235, 0.94); color: var(--amber); }
+.stock-tag.out { background: rgba(254, 242, 242, 0.94); color: var(--accent); }
 .fav-btn {
   position: absolute;
   right: 10px;
@@ -713,8 +903,8 @@ onBeforeUnmount(() => {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 1px solid rgba(17, 19, 21, 0.06);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(20, 21, 23, 0.06);
+  background: rgba(255, 255, 255, 0.94);
   color: var(--ink-2);
   cursor: pointer;
   display: grid;
@@ -726,11 +916,21 @@ onBeforeUnmount(() => {
 .fav-btn.active { color: var(--accent); }
 
 .prod-body {
-  padding: 13px 14px 15px;
+  padding: 13px 14px 14px;
   flex: 1;
   display: flex;
   flex-direction: column;
 }
+.meta-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  margin-bottom: 5px;
+}
+.rating-mini { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: var(--ink-2); }
+.star-ico { color: #f59e0b; }
 .prod-title {
   font-size: 14.5px;
   font-weight: 700;
@@ -749,12 +949,7 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.prod-tags {
-  margin-top: 9px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
+.prod-tags { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 5px; }
 .tag-chip {
   font-size: 11px;
   color: var(--ink-2);
@@ -766,120 +961,105 @@ onBeforeUnmount(() => {
   margin-top: auto;
   padding-top: 12px;
   display: flex;
-  justify-content: space-between;
   align-items: flex-end;
+  justify-content: space-between;
   gap: 8px;
 }
-.price-col {
-  display: flex;
-  flex-direction: column;
-}
-.price-now {
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--accent);
-  line-height: 1.1;
-}
-.price-orig {
+.price-col { display: flex; flex-direction: column; line-height: 1.15; }
+.price-now { font-size: 18.5px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; }
+.price-orig { font-size: 11.5px; color: var(--ink-3); text-decoration: line-through; margin-top: 2px; }
+
+.card-acts { display: flex; align-items: center; gap: 5px; }
+.compare-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--ink-2);
   font-size: 11.5px;
-  color: var(--ink-3);
-  text-decoration: line-through;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
 }
-.meta-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-.sales {
-  font-size: 11px;
-  color: var(--ink-3);
-}
+.compare-add:hover { border-color: var(--ink); color: var(--ink); }
+.compare-add.active { background: var(--ink); border-color: var(--ink); color: #fff; }
 .bag-mini {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  border: 1px solid var(--border-strong);
-  background: #fff;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: 999px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.bag-mini:hover {
+  border: 1px solid var(--ink);
   background: var(--ink);
   color: #fff;
-  border-color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
 }
+.bag-mini:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+.bag-mini:disabled { opacity: 0.45; cursor: not-allowed; }
 
-@media (max-width: 1100px) {
+@media (max-width: 1120px) {
   .prod-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .recent-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 860px) {
-  .hero-banner { grid-template-columns: 1fr 0.85fr; min-height: 220px; }
-  .hero-copy { padding: 20px; }
-  .hero-switcher { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 820px) {
+  .hero-stage { grid-template-columns: 1fr; min-height: 0; }
+  .hero-visual { order: -1; min-height: 176px; max-height: 205px; }
+  .hero-copy { padding: 16px 18px 14px; }
+  .hero-sub { display: none; }
+  .hero-switcher { margin-top: 12px; padding-top: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .sw-idx { display: none; }
+  .sw-item { justify-content: center; padding: 6px 4px; }
   .prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .tip-compare { display: none; }
 }
-@media (max-width: 600px) {
-  /* 手机端首屏紧凑横版主视觉，确保第一屏直接看到商品网格 */
-  .hero-wrap { padding: 10px 0 2px; }
-  .hero-banner {
-    grid-template-columns: 128px 1fr;
-    min-height: 132px;
-    border-radius: 14px;
-  }
-  .hero-visual {
-    order: -1;
-    min-height: 132px;
-  }
-  .hero-copy {
-    padding: 12px 13px;
-  }
-  .hero-kicker {
-    font-size: 10px;
-    padding: 2px 7px;
-    margin-bottom: 5px;
-  }
-  .hero-copy h1 {
-    font-size: 15px;
-    line-height: 1.25;
-  }
-  .hero-sub, .hero-switcher {
-    display: none;
-  }
-  .hero-bottom {
-    margin-top: 8px;
-    gap: 8px;
-  }
-  .hero-price {
-    font-size: 17px;
-  }
-  .hero-cta .btn {
-    padding: 5px 10px;
-    font-size: 11.5px;
-  }
-  .filter-section { margin-top: 10px; }
-  .filter-bar { padding: 10px 12px; gap: 8px; }
-  .cat-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    width: 100%;
-    scrollbar-width: none;
-  }
-  .cat-pills::-webkit-scrollbar { display: none; }
-  .cat-pill { flex-shrink: 0; padding: 5px 12px; font-size: 12px; }
-  .preset-chips, .price-group { display: none; }
-  .filter-controls { width: 100%; justify-content: space-between; }
-  .sort-select { flex: 1; }
-  .prod-grid { gap: 10px; }
-  .prod-body { padding: 10px 10px 12px; }
-  .prod-title { font-size: 13px; }
-  .prod-tags { display: none; }
-  .price-now { font-size: 15.5px; }
-  .sales { display: none; }
+@media (max-width: 520px) {
+  .hero-wrap { padding: 10px 0 4px; }
+  .hero-visual { min-height: 150px; max-height: 168px; }
+  .hero-copy h1 { font-size: 19px; }
+  .hero-price { font-size: 21px; }
+  .recent-strip { grid-template-columns: 1fr; }
+
 }
+.price-toggle{display:none}
+@media(min-width:821px){
+  .hero-visual img{position:absolute;inset:0}
+  .hero-stage{min-height:360px}
+  .sw-item{min-width:0}
+  .hero-copy h1{font-size:clamp(25px,2.65vw,38px);text-wrap:balance}
+  .hero-cta .btn{font-size:14px;padding:11px 20px}
+}
+@media(max-width:820px){
+  .filter-section{margin-top:10px}
+  .filter-bar{padding:10px;gap:9px}
+  .cat-pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;max-width:100%}
+  .cat-pill{padding:7px 10px;font-size:12px}
+  .price-toggle{display:inline-flex}
+  .filter-controls{width:100%;gap:6px}
+  .filter-controls:not(.price-open) :is(.price-group,.preset-chips){display:none}
+  .preset-chips,.price-group{order:2;width:100%}
+  .mini-input{flex:1;min-width:0}
+  .sort-select{margin-left:auto;width:102px;padding:6px;font-size:12px}
+  .filter-controls .stock-pill{padding:7px 9px}
+  .filter-controls .btn{padding:6px}
+}
+@media(max-width:540px){
+  .hero-kicker{display:none}
+  .hero-copy{padding:14px 15px 12px}
+  .prod-grid{gap:10px}
+  .prod-body{padding:10px}
+  .prod-card .prod-sub,.prod-card .prod-tags{display:none}
+  .prod-title{font-size:14px}
+  .prod-foot{padding-top:8px;flex-direction:column;align-items:stretch}
+  .price-col{flex-direction:row;gap:5px;align-items:baseline}
+  .card-acts button{flex:1;padding:8px 0;justify-content:center;white-space:nowrap}
+  .card-acts button.active svg{display:none}
+  .cat-badge{top:6px;left:6px}
+}
+@media(max-width:355px){.card-acts button svg{display:none}.hero-copy h1{font-size:17px}.prod-body{padding:7px}}
 </style>
