@@ -25,37 +25,82 @@ final class LandingPolicy {
             permit(d.one("SELECT 1 FROM members WHERE site=? AND product_path IS NOT NULL",campaign.get("advertiser"))!=null);
             return;
         }
-        validate(d,str(campaign,"advertiser"),url);
+        String site=str(campaign,"advertiser");
+        if(MerchantDao.merchant(d,site)){
+            check(url.equals(str(MerchantDao.parse(url),"landing"))&&d.one("SELECT 1 FROM offers WHERE advertiser=? AND BINARY landing=?",site,url)!=null,"推广地址与审核记录不一致");
+            return; // No automatic requests to marketplace websites. Admin reviews the canonical link.
+        }
+        validate(d,site,url);
         URI uri=URI.create(url);
         String host=uri.getHost();
         boolean demo="http".equals(uri.getScheme())&&"localhost".equals(host)&&uri.getPort()==18321;
-        check(demo||("https".equals(uri.getScheme())&&(uri.getPort()==443||uri.getPort()==-1)),"落地页仅允许标准 HTTPS 或本机 18321 示例");
+        int port=uri.getPort()<0?443:uri.getPort();
+        boolean allowed=java.util.Arrays.asList(Db.config.getProperty("landing.ports","443").split(",")).contains(String.valueOf(port));
+        if(!allowed&&!demo)allowed=d.one("""
+            SELECT site FROM commerce_sites WHERE site=? AND origin=?
+            """,site,uri.getScheme()+"://"+uri.getRawAuthority())!=null;
+        check(demo||("https".equals(uri.getScheme())&&allowed),"落地页端口未获准");
+        CommerceCertificate pin=demo?null:CommerceCertificate.find(d,site,uri.getScheme()+"://"+uri.getRawAuthority());
+        visit(uri,demo?InetAddress.getByName("127.0.0.1"):publicAddress(host),demo,null,pin);
+    }
+    static void publicLiteral(String host){
+        InetAddress ip=publicAddress(host);
+        check(host.equals(ip.getHostAddress()),"请填写完整的十进制公网 IPv4 地址");
+    }
+    private static InetAddress publicAddress(String host){
+        try{
+            InetAddress selected=null;
+            for(InetAddress ip:InetAddress.getAllByName(host)){
+                if(!(ip instanceof Inet4Address))continue; // IPv4-only probe, never connect to a different answer.
+                byte[] bytes=ip.getAddress();
+                int a=bytes[0]&255,b=bytes[1]&255,c=bytes[2]&255;
+                check(a>0&&a<224&&!ip.isSiteLocalAddress()&&!ip.isLoopbackAddress()&&!ip.isLinkLocalAddress()
+                    &&!(a==100&&b>=64&&b<=127)&&!(a==198&&(b==18||b==19))
+                    &&!(a==192&&(b==0||b==88&&c==99))&&!(a==198&&b==51&&c==100)
+                    &&!(a==203&&b==0&&c==113)&&!ip.getHostAddress().equals("168.63.129.16"),
+                    "目标地址不可用，仅接受公网 IPv4");
+                if(selected==null)selected=ip;
+            }
+            check(selected!=null,"域名需要可用的公网 IPv4 地址");
+            return selected;
+        }catch(UnknownHostException e){throw new ApiError(400,"站点域名解析失败，请检查公网地址");}
+    }
+    static void recheck(String origin,String sample,CommerceCertificate pin){
+        URI page=URI.create(origin+sample);
+        check("https".equals(page.getScheme())&&origin.equals("https://"+page.getRawAuthority()),"商城地址与登记不符");
+        visit(page,publicAddress(page.getHost()),false,null,pin);
+    }
+    static void prove(String origin,String sample,String challenge,CommerceCertificate pin){
+        URI proof=URI.create(origin+"/.well-known/adpulse.txt"),product=URI.create(origin+sample);
+        check("https".equals(proof.getScheme())&&proof.getRawAuthority().equals(product.getRawAuthority())
+            &&challenge.matches("[0-9a-f]{64}"),"请重新提交商城验证信息");
+        var ip=publicAddress(proof.getHost());
+        visit(proof,ip,false,challenge,pin);
+        visit(product,ip,false,null,pin);
+    }
+    private static void visit(URI uri,InetAddress ip,boolean demo,String challenge,CommerceCertificate pin){
+        int port=uri.getPort()<0?443:uri.getPort();
+        String host=uri.getHost();
         try(Socket socket=new Socket()){
             // Pin the checked address; never connect to an internal destination on a second DNS lookup.
-            InetAddress ip=demo?InetAddress.getByName("127.0.0.1"):InetAddress.getByName(host);
-            if(!demo){
-                byte[] b=ip.getAddress();
-                int a=b[0]&255,c=b[1]&255;
-                check(ip instanceof Inet4Address&&!ip.isSiteLocalAddress()&&!ip.isLoopbackAddress()
-                    &&!ip.isLinkLocalAddress()&&!ip.isMulticastAddress()&&a>0&&a<224
-                    &&!(a==100&&c>=64&&c<=127)&&!(a==198&&(c==18||c==19))
-                    &&!(a==192&&c==0)&&!ip.getHostAddress().equals("168.63.129.16"),"目标地址不可用");
-            }
-            socket.connect(new InetSocketAddress(ip,demo?18321:443),1400);
+            socket.connect(new InetSocketAddress(ip,port),1400);
             socket.setSoTimeout(1800);
-            if(demo){probe(socket,uri);return;}
-            var factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
-            try(var ssl=(SSLSocket)factory.createSocket(socket,host,443,true)){
+            if(demo){probe(socket,uri,null);return;}
+            var factory=pin==null?(SSLSocketFactory)SSLSocketFactory.getDefault():pin.factory(uri);
+            try(var ssl=(SSLSocket)factory.createSocket(socket,host,port,true)){
                 var params=ssl.getSSLParameters();
                 params.setEndpointIdentificationAlgorithm("HTTPS");
                 ssl.setSSLParameters(params);
                 ssl.startHandshake();
-                probe(ssl,uri);
+                if(pin!=null&&!pin.leaf().equals(ssl.getSession().getPeerCertificates()[0]))
+                    throw new SSLPeerUnverifiedException("unexpected leaf");
+                probe(ssl,uri,challenge);
             }
-        }catch(IOException e){throw new ApiError(400,"无法核验落地页，请确认页面可直接打开");}
+        }catch(SSLException e){throw new ApiError(400,"证书或 HTTPS 握手失败，请核对证书链、有效期和主机名或 IP");}
+        catch(IOException e){throw new ApiError(400,"无法连接"+(challenge==null?"商品页":"验证文件")+"，请核对 HTTPS 端口和响应");}
     }
-    private static void probe(Socket s,URI uri)throws IOException{
-        var query="GET "+uri.getRawPath()+" HTTP/1.1\r\nHost: "+uri.getRawAuthority()+"\r\nConnection: close\r\n\r\n";
+    private static void probe(Socket s,URI uri,String challenge)throws IOException{
+        var query="GET "+uri.getRawPath()+" HTTP/1.0\r\nHost: "+uri.getRawAuthority()+"\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
         s.getOutputStream().write(query.getBytes(StandardCharsets.US_ASCII));
         var in=new BufferedInputStream(s.getInputStream());
         StringBuilder line=new StringBuilder();
@@ -67,8 +112,22 @@ final class LandingPolicy {
             if(ch=='\r')continue;
             if(ch!='\n'){line.append((char)ch);continue;}
             String header=line.toString().toLowerCase(java.util.Locale.ROOT);
-            if(status)check(header.matches("http/1\\.[01] 200( .*)?"),"落地页必须直接返回 200，拒绝重定向");
-            else if(header.isEmpty())return;
+            if(status)check(header.matches("http/1\\.[01] 200( .*)?"),(challenge==null?"落地页":"验证文件")+"必须直接返回 200，拒绝重定向");
+            else if(header.isEmpty()){
+                if(challenge!=null){
+                    var value=new StringBuilder();
+                    while(value.length()<=66&&System.nanoTime()<deadline){
+                        int next=in.read();
+                        if(next<0){
+                            check(equal(challenge,value.toString().replaceFirst("\\r?\\n$","")),"验证文件内容不匹配，请使用最新的纯文本文件");
+                            return;
+                        }
+                        value.append((char)next);
+                    }
+                    throw new ApiError(400,"验证文件内容过长或读取超时");
+                }
+                return;
+            }
             else check(!header.matches("\\s*(location|refresh)\\s*:.*"),"落地页禁止跳转");
             status=false;
             line.setLength(0);

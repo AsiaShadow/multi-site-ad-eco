@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>开始接入 · 聚量智投</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6fb;color:#102b47;margin:0;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}header{background:#102b47;color:white}main,header>div{width:min(100% - 42px,930px);margin:auto}header>div{height:70px;display:flex;gap:14px;align-items:center}header b{font-size:19px}header span{margin-left:auto;color:#89ead5;font-size:14px}svg{width:36px;height:36px}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.5px;margin:34px 0 5px}p{color:#536782}nav,.links,.form{display:flex;flex-wrap:wrap;gap:12px}nav{margin:23px 0 16px}button,a,input,summary{font:inherit}button,a{cursor:pointer;font-weight:650}a{color:#2451c5;text-underline-offset:4px}button{background:#fff;border:1px solid #c8d5e5;color:#16355a;border-radius:10px;padding:10px 16px;min-height:45px}nav button{flex:1;text-align:left;padding:16px 19px;font-size:17px}nav span{display:block;font-size:14px;margin-top:4px;font-weight:400;color:#59708a}nav [aria-pressed=true]{background:#e8efff;border-color:#2b59d9;box-shadow:inset 0 0 0 1px #2b59d9;color:#1748cf}nav [aria-pressed=true] span{color:#204583}section,details{border-radius:17px;background:white;border:1px solid #d7e0ee;padding:26px 30px;margin:15px 0}h2{font-size:22px}#tips{margin-top:8px}ol{padding:0;counter-reset:step;list-style:none;margin:18px 0}li{position:relative;padding:0 0 14px 42px;counter-increment:step}li:before{content:counter(step);background:#e1f6f0;color:#126953;position:absolute;left:0;top:0;display:grid;place-items:center;border-radius:50%;height:28px;width:28px;font-size:14px;font-weight:700}li:last-child{padding-bottom:0}li p{font-size:15px;margin-top:3px;overflow-wrap:anywhere}.links{border-top:1px solid #e1e9f4;padding-top:15px;gap:8px 25px}.links:empty{display:none}.form{margin:14px 0 6px}input{min-width:150px;flex:1;border:1px solid #afc2d9;color:#142d4b;padding:11px 14px;border-radius:9px}#start{background:#2354dc;color:white;text-decoration:none;padding:11px 17px;border-radius:9px}#start[aria-disabled=true]{background:#e4ebf4;color:#49617c;cursor:default}#status{font-size:14px;min-height:23px;overflow-wrap:anywhere}#status.bad{color:#b82424}summary{font-weight:700;cursor:pointer}details p,details label{margin:10px 0;font-size:15px}label{display:flex;gap:8px;align-items:center}select{font:inherit;max-width:130px;padding:7px;border-radius:8px;color:#14345b;border:1px solid #c6d4e6}#tasks span{flex:1}footer{padding:10px 0 38px;font-size:14px;color:#536782}button:hover{border-color:#3565ce}:focus-visible{outline:3px solid #2785ee;outline-offset:2px}
+@media(max-width:710px){main,header>div{width:calc(100% - 28px)}nav{display:grid;gap:8px;margin:16px 0}nav button{display:flex;align-items:center;justify-content:space-between;font-size:16px;padding:11px 14px}nav span{font-size:13px;margin:0}section,details{padding:18px}header>div{gap:9px}header span{font-size:12px}h2{font-size:20px}#start{display:block;text-align:center;width:100%}input{font-size:16px}}
+</style>
+<header><div><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#2657ed"/><path d="M5 21H11L15 10L21 31L26 16L29 21H35" fill="none" stroke="white" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/></svg><b>聚量智投</b><span>V4.0　合作方指南</span></div></header>
+<main>
+<h1>你希望怎样参与？</h1>
+<p>选择与你的业务相符的一项。资料可以离线查看，提交申请时再连接平台。</p>
+<nav aria-label="接入角色">
+<button data-k="publisher">我有媒体网站<span>在页面上展示广告</span></button>
+<button data-k="commerce">我运营独立商城<span>推广自己的商品库</span></button>
+<button data-k="merchant">我只有一家店<span>用现成商品链接投放</span></button>
+</nav>
+<section aria-live="polite"><h2 id="title"></h2><p id="tips"></p><ol id="steps"></ol><div id="files" class="links"></div><div id="reference" style="margin-top:10px"><a target="_blank" rel="noopener" id="ref" href="./接口速查.html">开发者可选　查接口字段和离线检查 JSON ↗</a></div></section>
+<section><h2><label for="host" style="font-size:inherit;margin:0">打开平台申请</label></h2><p>粘贴邀请方提供的聚量智投地址。请先核实来源，确认浏览器信任该站点证书。</p>
+<div class="form"><input id="host" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="例如 https://ads.example.org:8443/ads/"><a id="start" target="_blank" rel="noopener noreferrer" aria-disabled="true">进入申请　↗</a></div><div role="status" id="status"></div></section>
+<details><summary>参加联调试用？可在这里记录进度</summary><p>选择每一步的结果。导出文件只包含角色、步骤和选择，不含站点地址或个人信息。仅保存在本机，关闭页面前请下载。需要反馈时由你自行传给邀请方。</p><div id="tasks"></div>
+<button id="save">下载本角色的试用记录</button></details>
+<footer>受控课程演示，资金为模拟金额。请勿向他人提供密码、密钥、申请回执或用户数据。遇到异常可向邀请方提供时间、状态码和追踪号。</footer>
+</main>
+<script>
+'use strict'
+const pick=s=>document.getElementById(s)
+const roles={
+ publisher:{title:'审核通过，复制代码即可展示广告',note:'需要能编辑网页，且能在网站上发布验证文件。无需后端模板、密钥或用户资料。',
+  steps:[['申请发布商站点','准备网站入口、隐私说明页和广告位示例。按页面要求上传验证文件，保存好私有回执，等待审核。'],['复制投放代码','获批后打开「站点管理 → 接入广告 → 极简投放」。勾选需要的广告位，复制代码。每页引入一次 SDK，各个 div 放在希望展示广告的位置。'],['发布并查看分成','打开登记的网页，回工作台刷新进度。有效点击或可见曝光按计划分成，异常流量会暂缓结算。测试点击请用不计费的网页预览。需要后端控制时才需要深度接入工具包。']],
+  extra:['登记来源能正常加载 SDK','核对广告位回执和模拟分成','商城可一次授权多个合作站。同站跨端口支持禁用第三方 Cookie，独立站无有效凭据时显示普通广告'],files:[['publisher.zip','可选 · 深度接入工具包']]},
+ commerce:{title:'先录入商品，自动同步可稍后再做',note:'适合能管理独立商城网站的人。少量商品用表单或 CSV 就够了。',
+  steps:[['提交商城申请','准备首页、商品详情页、隐私说明页和负责人信息。提交后保管好私有回执。'],['证明你能管理网站','把单独下载的 adpulse.txt 发布到 /.well-known/adpulse.txt。请在 30 分钟内完成核验，过期可重新签发。商城使用自签证书时先联系邀请方确认信任。'],['上架商品并创建普通广告','通过审核后打开「商城接入」。填写一件商品，或按模板导入最多 100 件，确认预览。选择在售商品，添加素材和预算，送审。']],
+  extra:['核对投放账单','可选授权后撤回并验证停用'],files:[['products.csv','下载商品模板'],['commerce.zip','下载自动同步工具包']]},
+ merchant:{title:'直接用已有的商品链接',note:'不需要管理电商平台的服务器，也无需上传验证文件或安装任何工具。',
+  steps:[['注册商家账号','根据实际身份选择个人或企业商家。'],['添加店铺与商品地址','进入「我的店铺」，填写店铺名称和平台支持的完整商品详情链接。分享短链和跟踪参数可能导致地址验证失败。'],['创建并送审广告','上传有权使用的图片，设置预算和日期，提交计划并查看审核意见。商品链接只能用于跳转，点击不能证明成交。']],
+  extra:['查看计划审核结果'],files:[]}}
+const results={};let role='publisher'
+function update(){
+ const val=pick('host').value.trim(),a=pick('start'),s=pick('status')
+ a.removeAttribute('href');a.setAttribute('aria-disabled','true')
+ s.className='';s.textContent='只填写聚量智投地址，不用输入密码或密钥。'
+ if(!val)return
+ try{
+  if(/[\s\\?@]/.test(val)||val.includes('..'))throw Error()
+  const u=new URL(/^https?:\/\//i.test(val)?val:'https://'+val)
+  if(u.protocol!=='https:'||u.username||u.password||!/^\/(?:ads(?:\/connect)?\/?)?$/.test(u.pathname)||!/^#?(?:(?:join-)?(?:publisher|merchant|commerce))?$/.test(u.hash))throw Error()
+  a.href=u.origin+'/ads/#join-'+role;a.setAttribute('aria-disabled','false')
+  s.textContent='将打开 '+a.href
+ }catch{s.className='bad';s.textContent='请填写 HTTPS 的 IP 加端口或聚量智投首页地址，去掉账号、查询参数和其他路径。'}
+}
+function choose(k){
+ role=Object.hasOwn(roles,k)?k:'publisher'
+ const r=roles[role]
+ pick('reference').hidden=role==='merchant'
+ pick('ref').href='./接口速查.html#'+role
+ for(const b of document.querySelectorAll('[data-k]'))b.setAttribute('aria-pressed',String(b.dataset.k===role))
+ pick('title').textContent=r.title;pick('tips').textContent=r.note
+ const list=pick('steps');list.replaceChildren()
+ for(const [title,para] of r.steps){
+  const li=document.createElement('li'),b=document.createElement('b'),p=document.createElement('p')
+  b.textContent=title;p.textContent=para;li.append(b,p);list.append(li)
+ }
+ const links=pick('files');links.replaceChildren()
+ for(const [file,caption] of r.files){const a=document.createElement('a');a.href='./'+file;a.download=file;a.textContent=caption+' ↓';links.append(a)}
+ const tasks=pick('tasks');tasks.replaceChildren()
+ const selections=results[role]??=Object.fromEntries([...r.steps.map(v=>v[0]),...r.extra].map(v=>[v,'待试用']))
+ for(const [k,v] of Object.entries(selections)){
+  const label=document.createElement('label'),el=document.createElement('select'),span=document.createElement('span')
+  span.textContent=k
+  for(const a of ['待试用','独立完成','需人协助','遇到问题','不适用'])el.add(new Option(a,a))
+  el.value=v;el.onchange=()=>{selections[k]=el.value}
+  label.append(span,el);tasks.append(label)
+ }
+ update()
+}
+for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>choose(b.dataset.k)
+pick('host').oninput=update
+pick('save').onclick=()=>{
+ const a=document.createElement('a'),record={version:'4.0-Connect',role,steps:results[role]}
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}))
+ a.download='adpulse-'+role+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+choose(location.hash.slice(1))
+</script>
+</html>

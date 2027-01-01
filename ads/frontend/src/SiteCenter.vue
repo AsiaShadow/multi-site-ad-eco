@@ -8,7 +8,10 @@ const filter=ref(''),status=ref(''),tab=ref('sites')
 const searchInput=ref<HTMLInputElement|null>(null)
 function clearFilter(){filter.value='';searchInput.value?.focus()}
 const sites=computed<Row[]>(()=>props.data.directory||[])
-const requests=computed<Row[]>(()=>props.data.intakes||[])
+const requests=computed<Row[]>(()=>[
+ ...(props.data.commerceIntakes||[]).map((s:Row)=>({...s,commerce:true,mediaType:'电商平台',displayStatus:s.status==='VERIFIED'?'已验权':s.status==='RETURNED'?'待补件':s.status==='PENDING'?'待验证':'已通过',status:['PENDING','VERIFIED'].includes(s.status)?'PENDING':s.status==='RETURNED'?'REJECTED':s.status,phase:s.status})),
+ ...(props.data.intakes||[])
+].sort((a,b)=>Number(b.status==='PENDING')-Number(a.status==='PENDING')))
 const queue=computed(()=>props.admin||tab.value==='requests')
 const visible=computed(()=> (queue.value?requests:sites).value.filter(r=>
  (!status.value||r.status===status.value)&&[r.site,r.name,r.origin,r.username,r.mediaType].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase())))
@@ -22,10 +25,11 @@ function switchTab(view:string){tab.value=view;filter.value='';status.value=''}
    <div class="h-icon"><Globe2/></div>
    <div class="hub-label">
     <h3>{{admin?'第三方站点入驻':data.owner?.name}}</h3>
-    <p v-if="admin">待审核 {{pending}} 份 · 通过后自动开通信息流广告位，密钥由发布商生成。</p>
+    <p v-if="admin">待审核 {{pending}} 份 · 核对机构和网站归属后批准。通过后可在“已接入站点”管理。</p>
     <p v-else>{{sites.length}} 个站点　·　{{sites.reduce((n,r)=>n+Number(r.liveSlots),0)}} 个启用广告位　·　合计余额 {{money(sites.reduce((n,r)=>n+Number(r.balance),0))}}</p>
    </div>
    <button v-if="!admin&&data.manager" class="primary" @click="emit('open','申请接入站点')"><Plus/>添加站点</button>
+   <button v-if="admin" class="btn" @click="emit('open','签发草稿验证码')">签发草稿验证码</button>
    <button v-if="admin" class="btn" @click="emit('open','接入站点',{},{kind:'PUBLISHER',mediaType:'其他',creativeFormat:'STANDARD'})"><Plus/>直接登记</button>
  </div>
  <div class="hub-controls">
@@ -45,12 +49,12 @@ function switchTab(view:string){tab.value=view;filter.value='';status.value=''}
   <small v-else>{{admin?'新的发布商及旗下站点申请将在这里显示。':'点击「添加站点」提交新的域名。'}}</small>
  </div>
  <div v-else-if="queue" class="requests panel">
-  <div v-for="r in visible" class="rq" :key="r.id">
+   <div v-for="r in visible" class="rq" :key="(r.commerce?'c':'p')+r.id">
    <div class="rq-title"><b>{{r.name}}</b><small>{{r.origin}}</small></div>
-   <div><span>{{r.publisher?'旗下站点 · '+r.publisher:'新发布商'}}</span><small>{{r.mediaType}} · {{r.username}}</small></div>
-   <div><span class="pill" :class="r.status">{{r.status==='APPROVED'?'已通过':r.status==='PENDING'?'待审核':'已驳回'}}</span><small>{{r.created}}</small></div>
+   <div><span>{{r.commerce?(r.isClaim?'认领商城':'新商城'):r.publisher?'旗下站点 · '+r.publisher:'新发布商'}}</span><small>{{r.mediaType}} · {{r.username}}</small></div>
+   <div><span class="pill" :class="r.status">{{r.displayStatus||(r.status==='APPROVED'?'已通过':r.status==='PENDING'?'待审核':'已驳回')}}</span><small>{{r.created}}</small></div>
    <button v-if="!admin&&r.status==='REJECTED'" class="link" @click="emit('open','申请接入站点',r)">修改重提</button>
-   <button class="link" @click="emit('open',admin?'审核站点':'申请详情',r)">{{admin&&r.status==='PENDING'?'审核':'详情'}}<ChevronRight/></button>
+   <button class="link" @click="emit('open',r.commerce?'审核商城':admin?'审核站点':'申请详情',r.commerce?{...r,status:r.phase}:r)">{{admin&&r.status==='PENDING'?'审核':'详情'}}<ChevronRight/></button>
   </div>
  </div>
  <div v-else class="site-list">
@@ -62,12 +66,13 @@ function switchTab(view:string){tab.value=view;filter.value='';status.value=''}
    </div>
    <div class="address">{{x.origin||'平台内置接入'}}</div>
    <div class="nums"><div><small>账户余额</small><strong>{{money(x.balance)}}</strong></div><div><small>启用广告位</small><strong>{{x.liveSlots}}</strong></div></div>
-   <p class="health"><CheckCircle2/>{{!x.origin?'内置服务端已配置':x.checkedAt?'联调通过 · '+x.checkedAt:x.issuedAt?'已签发凭证，等待联调':'等待生成服务端凭证'}}</p>
+   <p class="health"><CheckCircle2/>{{!x.origin?'已接入 · 极简投放与深度接入':!x.liveSlots?'先启用一个广告位':x.status!=='ACTIVE'?'站点已冻结':x.checkedAt?'网页与后端接入 · 已联调':'极简投放 · 复制代码即可接入'}}</p>
    <div class="card-actions">
     <button class="link" @click="emit('visit',x.site,'概览')">查看收益<ArrowUpRight/></button>
+    <button class="link" @click="emit('visit',x.site,'开发者中心')">开发者中心</button>
     <button class="btn" @click="emit('visit',x.site,'广告位')"><PanelsTopLeft/>广告位</button>
-    <button v-if="x.origin" class="btn" @click="emit('open','服务端接入',x)"><Code2/>联调</button>
-    <button v-if="x.origin&&data.manager&&x.status==='ACTIVE'" class="btn" @click="emit('open','轮换凭证',x)"><KeyRound/>{{x.issuedAt?'轮换凭证':'生成凭证'}}</button>
+    <button class="primary" @click="emit('open','接入广告',x)"><Code2/>接入广告</button>
+    <button v-if="x.origin&&data.manager&&x.status==='ACTIVE'" class="btn" @click="emit('open','轮换凭证',{...x,first:!x.issuedAt})"><KeyRound/>{{x.issuedAt?'轮换凭证':'生成凭证'}}</button>
    </div>
   </section>
  </div>

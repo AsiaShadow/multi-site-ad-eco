@@ -1,4 +1,3 @@
-import {identity} from './instance.mjs'
 import {mkdir,copyTree as cp,outputPath} from './project-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,15 +7,20 @@ import net from 'node:net'
 
 const tc=process.env.ECO_TOMCAT||'C:/Tomcat 11.0'
 const qa=process.argv.includes('qa')
-const base=path.resolve(qa?'.runtime/qa-tomcat':'.runtime/tomcat')
+const stage=process.argv.includes('stage')
+if(stage&&['qa','stop','serve'].some(a=>process.argv.includes(a)))throw Error('暂存构建不允许启停服务')
+const base=path.resolve(stage?'.runtime/v4-stage':qa?'.runtime/qa-tomcat':'.runtime/tomcat')
 const origin=qa?'http://localhost:18281':'http://localhost:18280'
 const stopPort=qa?18286:18285
 const javaHome=process.env.ECO_JDK||spawnSync('javac',['-J-Dstderr.encoding=UTF-8','-J-XshowSettings:properties','-version'],{encoding:'utf8',windowsHide:true}).stderr?.match(/java\.home\s*=\s*([^\r\n]+)/)?.[1]?.trim()||process.env.JAVA_HOME
 const jdk=exe=>javaHome?path.join(javaHome,'bin',exe+'.exe'):exe
-const repo=process.env.ECO_REPO||path.join(os.homedir(),'.m2/repository')
+const repo=path.join(os.homedir(),'.m2/repository')
 const sites=['ads','mall','news','reels']
 const siteRoles={mall:'ADVERTISER',news:'PUBLISHER',reels:'PUBLISHER',ads:'PLATFORM'}
-const deps=JSON.parse(fs.readFileSync('tools/dependencies.json')).jars.map(j=>path.join(repo,j.file))
+const deps=['com.mysql:mysql-connector-j:9.1.0','com.fasterxml.jackson.core:jackson-databind:2.18.2','com.fasterxml.jackson.core:jackson-annotations:2.18.2','com.fasterxml.jackson.core:jackson-core:2.18.2','com.zaxxer:HikariCP:6.2.1','org.slf4j:slf4j-api:2.0.16','org.slf4j:slf4j-simple:2.0.16'].map(coord=>{
+ const [group,artifact,version]=coord.split(':')
+ return path.join(repo,group.replaceAll('.','/'),artifact,version,artifact+'-'+version+'.jar')
+})
 const exec=(exe,args,cwd='.')=>{
  const run=spawnSync(exe,args,{cwd,windowsHide:true,stdio:'inherit'})
  if(run.status!==0)throw Error(exe+' failed: '+(run.error||run.status))
@@ -38,7 +42,7 @@ if(args.includes('stop')){
 }else{
  for(const p of ['conf','temp','logs','webapps','work'])mkdir(base+'/'+p)
  for(const file of ['web.xml','context.xml','catalina.properties','logging.properties','jaspic-providers.xml'])cp(tc+'/conf/'+file,base+'/conf/'+file)
- fs.writeFileSync(outputPath(base+'/conf/server.xml'),'<Server address="127.0.0.1" port="18285" shutdown="'+shutdown+'"><Service name="Catalina"><Connector port="18280" address="127.0.0.1" protocol="HTTP/1.1" URIEncoding="UTF-8" maxThreads="120" maxPostSize="3000000"/><Engine name="Catalina" defaultHost="localhost"><Host name="localhost" appBase="webapps" deployOnStartup="true" autoDeploy="false" unpackWARs="true"/></Engine></Service></Server>')
+ if(!stage)fs.writeFileSync(outputPath(base+'/conf/server.xml'),'<Server address="127.0.0.1" port="18285" shutdown="'+shutdown+'"><Service name="Catalina"><Connector port="18280" address="127.0.0.1" protocol="HTTP/1.1" URIEncoding="UTF-8" maxThreads="120" maxPostSize="3000000"/><Engine name="Catalina" defaultHost="localhost"><Host name="localhost" appBase="webapps" deployOnStartup="true" autoDeploy="false" unpackWARs="true"/></Engine></Service></Server>')
  if(qa){
    const server=outputPath(base+'/conf/server.xml')
    fs.writeFileSync(server,fs.readFileSync(server,'utf8').replace('18285','18286').replace('18280','18281'))
@@ -75,7 +79,13 @@ if(args.includes('stop')){
      if(files.length)javac(files,inf+'/classes',[shared])
      const props={origin,networkRole:siteRoles[site],jdbc:'jdbc:mysql://127.0.0.1:18336/'+dbPrefix+site+'?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=Asia/Shanghai',user:dbPrefix+site,...runtimeKeys[site]}
      if(site==='ads')for(const s of sites)props['key.'+s]=runtimeKeys[s].key
-     fs.writeFileSync(outputPath(inf+'/runtime.properties'),Object.entries(props).map(kv=>kv.join('=')).join('\n'))
+     if(!stage)fs.writeFileSync(outputPath(inf+'/runtime.properties'),Object.entries(props).map(kv=>kv.join('=')).join('\n'))
+     cp('common/status.html',target+'/status.html')
+     if(site==='ads'){
+       cp('ads/src/main/webapp/mall-products.jsp',target+'/mall-products.jsp')
+       cp('common/adpulse.js',target+'/adpulse.js')
+       cp('common/sandbox.svg',target+'/sandbox.svg')
+     }
      if(site==='news'||site==='reels')cp('common/sdk.js',target+'/sdk.js')
      console.log('Compiled '+site)
    }
@@ -87,11 +97,10 @@ if(args.includes('stop')){
      if(!args.includes('pack'))exec('cmd.exe',['/d','/c','npm.cmd run build'],frontend)
      const target=outputPath(path.join(base,'webapps',site))
      cp(frontend+'/dist',target)
-     if(site==='ads')fs.writeFileSync(outputPath(target+'/instance.txt'),identity())
      // Deployable WARs exclude runtime secrets. Inject per-site settings at deployment.
      if(fs.existsSync(target+'/WEB-INF/classes')){
        mkdir(site+'/target')
-       exec(jdk('jar'),['--create','--file',outputPath(site+'/target/'+site+'.war'),'-C',frontend+'/dist','.', '-C',target,'WEB-INF/classes','-C',target,'WEB-INF/lib',...(['news','reels'].includes(site)?['-C',target,'sdk.js']:[])])
+       exec(jdk('jar'),['--create','--file',outputPath(site+'/target/'+site+'.war'),'-C',frontend+'/dist','.', '-C',target,'WEB-INF/classes','-C',target,'WEB-INF/lib','-C',target,'status.html',...(site==='ads'?['-C',target,'adpulse.js','-C',target,'sandbox.svg','-C',target,'mall-products.jsp']:[]),...(['news','reels'].includes(site)?['-C',target,'sdk.js']:[])])
      }
    }
  }

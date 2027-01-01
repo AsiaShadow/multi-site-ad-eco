@@ -12,6 +12,35 @@ final class ConsoleService {
         var owner=workspace.owner();
         permit(admin||(owner!=null&&role.equals(owner.get("kind"))&&"ACTIVE".equals(owner.get("status"))));
         switch(path){
+            case "interests" -> {permit(admin);return InterestCenter.run(d,m);}
+            case "site-policy" -> {permit(admin);return SitePolicy.change(d,uid,m);}
+            case "billing-rules" -> {permit(admin);return BillingRules.action(d,uid,m);}
+            case "signal-reset" -> {
+                permit(admin);
+                return IntegrityGuard.resume(d,uid,m);
+            }
+            case "commerce-invite" -> {
+                permit(admin);
+                return CommerceIntake.invite(d,uid,m);
+            }
+            case "commerce-proof","commerce-review","commerce-cert" -> {
+                permit(admin);
+                return CommerceIntake.review(d,uid,path,m);
+            }
+            case "catalog-import" -> {
+                permit(role.equals("ADVERTISER"));
+                return WebCatalog.run(d,uid,str(owner,"site"),m);
+            }
+            case "commerce-keys" -> {
+                permit(role.equals("ADVERTISER"));
+                return CommerceIntake.issue(d,uid,str(owner,"site"));
+            }
+            case "addresses" -> {
+                permit(admin);
+                return SiteAddressDao.save(d,uid,m);
+            }
+            case "incident","store","commerce-access","recheck","traffic" -> {return Operations.change(d,workspace,uid,path,m);}
+            case "report-access" -> {return Measurement.change(d,workspace,uid,m);}
             case "site-request" -> {
                 permit(PublisherSites.manages(owner,uid));
                 return PublisherSites.request(d,uid,str(owner,"site"),m);
@@ -34,8 +63,18 @@ final class ConsoleService {
                 check((!publisher||medium.length()<=32)&&Set.of("STANDARD","VERTICAL").contains(format),"媒体形式或素材版式无效");
                 d.update("INSERT INTO members(site,name,balance,kind,media_type,creative_format) VALUES(?,?,0,?,?,?)",site,field(m,"name",60),kind,medium,format);
                 d.update("INSERT INTO partners(site,kind,origin,key_hash,issued_at) VALUES(?,?,?,?,NOW())",site,kind,origin,digest(key));
+                SitePolicy.enroll(d,site);
                 if(kind.equals("PUBLISHER"))d.update("INSERT INTO slots(site,code,label) VALUES(?,?,?)",site,site.toUpperCase(Locale.ROOT)+"_FEED","信息流");
-                return obj("key",key,"site",site);
+                String sandboxKey=token();
+                d.update("REPLACE INTO sandbox_keys VALUES(?,?)",site,digest(sandboxKey));
+                return obj("key",key,"site",site,"sandboxKey",sandboxKey);
+            }
+            case "partner-privacy" -> {
+                permit(admin&&d.one("SELECT 1 FROM site_policy sp LEFT JOIN partners p USING(site) WHERE sp.site=? AND (sp.registration='CONFIG' OR p.checked_at IS NOT NULL OR "+WebPlacement.VERIFIED+") FOR UPDATE",site)!=null);
+                boolean enabled=Boolean.TRUE.equals(m.get("enabled"));
+                d.update("REPLACE INTO partner_privacy VALUES(?,?)",site,enabled?1:0);
+                if(!enabled)Grants.disable(d,site);
+                return obj("ok",true);
             }
             case "business-link" -> {
                 permit(admin);
@@ -60,13 +99,22 @@ final class ConsoleService {
                     field(m,"mediaType",32),format,site)==1,"发布商不存在");
             }
             case "rotate" -> {
-                if(!admin){
+                if(role.equals("ADVERTISER")){
+                    permit(site.equals(str(owner,"site"))&&CommerceIntake.owner(d,uid,site));
+                }else if(!admin){
                     permit(PublisherSites.manages(owner,uid));
                     PublisherSites.writable(d,owner,uid,site);
                 }
+                CommerceIntake.rotate(d,site);
                 String key=token();
+                d.update("DELETE FROM commerce_access WHERE site=?",site);
                 check(d.update("UPDATE partners SET key_hash=?,issued_at=NOW(),checked_at=NULL WHERE site=?",digest(key),site)==1,"外部站点不存在");
-                return obj("key",key);
+                String sandboxKey=token();
+                d.update("REPLACE INTO sandbox_keys VALUES(?,?)",site,digest(sandboxKey));
+                Grants.disable(d,site);
+                d.update("DELETE FROM partner_checks WHERE site=?",site);
+                d.update("DELETE FROM integration_checks WHERE site=?",site);
+                return obj("key",key,"sandboxKey",sandboxKey);
             }
             case "application" -> {
                 permit(admin&&Set.of("APPROVED","REJECTED","REVOKED").contains(status));
@@ -90,12 +138,19 @@ final class ConsoleService {
                     var pending=d.one("SELECT advertiser,landing FROM campaigns WHERE id=? AND status='PENDING' FOR UPDATE",num(m,"id"));
                     check(pending!=null,"计划已经处理");
                     LandingPolicy.verify(d,pending);
+                    d.update("UPDATE campaigns SET review_until=IF(landing IS NULL,NULL,NOW()+INTERVAL 30 DAY),review_hash="+Delivery.REVIEW+" WHERE id=?",num(m,"id"));
                 }
                 check(d.update("UPDATE campaigns SET status=?,reason=? WHERE id=? AND (status='PENDING' OR (?='PAUSED' AND status='APPROVED'))",status,reason,num(m,"id"),status)==1,"审核状态已更新，请刷新");
+                String focus="APPROVED".equals(status)?"":str(m,"focus");
+                check(Set.of("","landing","store","title","image","budget","declaration").contains(focus),"审核项无效");
+                d.update("UPDATE campaigns SET review_field=? WHERE id=?",focus,num(m,"id"));
+                Operations.snapshot(d,uid,num(m,"id"),status,reason);
             }
             case "member" -> {
                 permit(admin&&Set.of("ACTIVE","FROZEN").contains(status));
                 check(d.update("UPDATE members SET status=? WHERE site=?",status,site)==1,"会员不存在");
+                if(status.equals("FROZEN"))d.update("DELETE FROM commerce_access WHERE site=?",site);
+                if(status.equals("FROZEN"))for(var row:d.list("SELECT site FROM members WHERE site=? OR publisher_site=?",site,site))Grants.disable(d,str(row,"site"));
             }
             case "profile" -> {
                 permit(admin);
@@ -119,26 +174,40 @@ final class ConsoleService {
                     check(Set.of("","STANDARD","VERTICAL").contains(layout),"请选择素材版式");
                     Long w=str(m,"width").isEmpty()?null:num(m,"width"),h=str(m,"height").isEmpty()?null:num(m,"height");
                     check((w==null&&h==null)||(w!=null&&h!=null&&w>=1&&w<=8192&&h>=1&&h<=8192),"请同时填写有效宽高");
-                    d.insert("INSERT INTO slots(site,code,label,layout,width_px,height_px) VALUES(?,?,?,?,?,?)",site,code,field(m,"label",50),layout.isEmpty()?null:layout,w,h);
+                    d.update("INSERT INTO slots(site,code,label,layout,width_px,height_px) VALUES(?,?,?,?,?,?)",site,code,field(m,"label",50),layout.isEmpty()?null:layout,w,h);
                 }
-                else check(d.update("UPDATE slots SET enabled=1-enabled WHERE site=? AND code=?",site,code)==1,"未找到广告位");
+                else {
+                    check(d.update("UPDATE slots SET enabled=1-enabled WHERE site=? AND code=?",site,code)==1,"未找到广告位");
+                    d.update("DELETE FROM partner_checks WHERE site=? AND slot=?",site,code);
+                    d.update("DELETE FROM integration_checks WHERE site=? AND slot=?",site,code);
+                }
             }
             case "credit" -> {
                 permit(admin);
-                check(d.update("UPDATE members m JOIN partners p ON p.site=m.site SET m.balance=m.balance+? WHERE m.site=? AND m.kind='ADVERTISER'",Delivery.money(m,"amount"),site)==1,"广告主不存在");
+                check(d.update("UPDATE members m SET m.balance=m.balance+? WHERE m.site=? AND (EXISTS(SELECT 1 FROM partners WHERE site=m.site) OR EXISTS(SELECT 1 FROM merchants WHERE site=m.site)) AND m.kind='ADVERTISER'",Delivery.money(m,"amount"),site)==1,"广告主不存在");
             }
             case "fund" -> {
                 permit(role.equals("ADVERTISER"));
                 long money=Delivery.money(m,"amount");
                 d.update("UPDATE members SET balance=balance+? WHERE site=?",money,owner.get("site"));
             }
+            case "preview" -> {
+                permit(role.equals("ADVERTISER"));
+                return MerchantDao.parse(field(m,"landing",500));
+            }
             case "create" -> {
                 permit(role.equals("ADVERTISER"));
+                if(!WebCatalog.eligible(d,uid,str(owner,"site"),m)){
+                    SitePolicy.requirePlanAccess(d,str(owner,"site"));
+                    CommerceIntake.plan(d,str(owner,"site"),m);
+                }
                 return new Delivery(d,str(owner,"site"),m).create();
             }
             case "toggle" -> {
                 permit(role.equals("ADVERTISER"));
-                check(d.update("UPDATE campaigns SET status=IF(status='APPROVED','PAUSED','APPROVED') WHERE id=? AND status IN ('APPROVED','PAUSED') AND reason='' AND advertiser=?",num(m,"id"),owner.get("site"))==1,"当前计划不可切换");
+                var paused=d.one("SELECT productId,landing,category,target_policy policy FROM campaigns WHERE id=? AND advertiser=? AND status='PAUSED' FOR UPDATE",num(m,"id"),owner.get("site"));
+                if(paused!=null&&!WebCatalog.eligible(d,uid,str(owner,"site"),paused))SitePolicy.requirePlanAccess(d,str(owner,"site"));
+                check(d.update("UPDATE campaigns SET status=IF(status='APPROVED','PAUSED','APPROVED') WHERE id=? AND status IN ('APPROVED','PAUSED') AND reason='' AND (review_until IS NULL OR review_until>NOW()) AND advertiser=?",num(m,"id"),owner.get("site"))==1,"当前计划不可切换");
             }
             default -> throw new ApiError(404,"操作不存在");
         }

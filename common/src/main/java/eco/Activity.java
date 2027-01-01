@@ -91,7 +91,7 @@ public final class Activity {
         if(Db.site.equals("mall")&&Set.of("delete","deleteMany","clear").contains(action)){
             Object items=action.equals("deleteMany")?m.get("ids"):List.of(action.equals("clear")?0L:num(m,"id"));
             var msg=obj("route","erase","subject",p.get("ref_id"),"items",items,"through",System.currentTimeMillis());
-            result.put("outboxId",d.insert("INSERT INTO outbox(message) VALUES(?)",Json.M.writeValueAsString(msg)));
+            result.put("outboxId",PrivacyQueue.enqueue(d,uid,"erase",msg));
             result.put("erase",msg);
         }
         d.commit();return result;

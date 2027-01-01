@@ -1,4 +1,3 @@
-import {identity} from './instance.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,7 +15,28 @@ const server=http.createServer((req,res)=>{
    const url=req.url
    if(req.method==='GET'){
      if(url==='/')return send(200,template(),'text/html; charset=utf-8')
-     if(url==='/status')return send(200,{app:'eco-test',instance:identity(),current,history:recent().slice(0,40)})
+     if(url.startsWith('/v4/')){
+       const file=url.slice(4)
+       if(file==='index.html'){
+         const index=path.join(root,'V4.0-验收总览.html')
+         return fs.existsSync(index)?send(200,fs.readFileSync(index),'text/html; charset=utf-8'):send(404,'请在项目目录双击 V4-Full-Test.cmd，完成验收后再打开总览。','text/plain; charset=utf-8')
+       }
+       // Only serve test results, never arbitrary files from the project.
+       if(/^(?:\d{17}\/(?:report\.html|[a-z0-9_-]+\.jpg|v4-evidence\/(?:restore\.json|(?:node|python|tls)\.txt))|v[34]-\d{13}\/(?:report\.html|[a-z0-9_-]+\.png))$/i.test(file)){
+         const full=path.join(root,file)
+         const type={'.html':'text/html; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.txt':'text/plain; charset=utf-8','.json':'application/json; charset=utf-8'}[path.extname(file).toLowerCase()]
+         if(fs.existsSync(full))return send(200,fs.readFileSync(full),type)
+       }
+       return send(404,{error:'不存在的验收材料'})
+     }
+     const lab=url.match(/^\/multi\/(report\.html|[a-z]+\.png)$/)
+     if(lab){
+       const id=fs.readdirSync(root).filter(x=>/^v3-\d+$/.test(x)&&fs.existsSync(path.join(root,x,'report.html'))).sort().at(-1)
+       if(!id)return send(404,'尚未生成专题报告，请先运行 V3-Test.cmd。','text/plain; charset=utf-8')
+       const file=path.join(root,id,lab[1])
+       if(fs.existsSync(file))return send(200,fs.readFileSync(file),file.endsWith('.png')?'image/png':'text/html; charset=utf-8')
+     }
+     if(url==='/status')return send(200,{app:'eco-test',current,history:recent().slice(0,40)})
      if(url==='/favicon.ico')return send(204,'')
      const link=url.match(/^\/runs\/(\d{17})\/(report\.(?:json|html)|[a-z0-9-]+\.jpg)$/)
      if(link){

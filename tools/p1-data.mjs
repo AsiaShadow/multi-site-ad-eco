@@ -15,7 +15,7 @@ function media(site){
    const date=',DATE_SUB(NOW(),INTERVAL '+(j*10+g*2+1)+' HOUR)'
    if(site==='reels'){
      const dir='/reels/media/'
-     if(!fs.existsSync('reels/frontend/public/media/'+name+'.mp4'))throw Error('缺少视频 '+name)
+     if(!fs.existsSync('reels.war')&&!fs.existsSync('reels/frontend/public/media/'+name+'.mp4'))throw Error('缺少视频 '+name)
      return insert('short_videos','category,title,description,creator_name,creator_handle,creator_avatar,video_url,poster_url,duration_sec,tags,music_title,view_count,like_count,bookmark_count,share_count,created_at',
        [cat,title,a+'。'+b+'。'+c+'。',authors[author],'@field_'+author,dir+'poster-'+cat+(j%2?'-2':'')+'.jpg',dir+name+'.mp4',dir+name+'.jpg',15,tag+','+desk+',动画图解','',views,Math.floor(views*.054),Math.floor(views*.016),Math.floor(views*.005)],date)
    }

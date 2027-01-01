@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>星选商城 · 确认授权</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f2;color:#191b1e;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;padding:6vh 16px}
+main{background:white;max-width:440px;margin:auto;border-radius:24px;border:1px solid #e7e4df;padding:clamp(20px,5vw,32px)}
+header{font-weight:700;display:flex;align-items:center;gap:10px}b{display:inline-grid;place-items:center;background:#151719;color:white;border-radius:10px;width:34px;height:34px}
+h1{font-size:23px;line-height:1.4;margin:24px 0 8px}p{color:#65676d;margin:8px 0 16px}section{padding:16px;border-radius:14px;background:#edf6ef;color:#204931;overflow-wrap:anywhere}
+button{font:inherit;font-weight:650;cursor:pointer;background:#17191c;border:0;color:white;border-radius:12px;padding:12px 10px;width:100%;margin-top:10px}button:disabled{opacity:.55}button:last-child{background:#f5f4f1;color:#242527}
+</style>
+<main><header><b>星</b>星选商城　/　授权确认</header><h1 id="title">正在检查登录状态</h1><section id="detail" role="status">等待发起站点确认…</section>
+<p>仅将授权后产生的商品编号、类目及互动时间用于该站广告推荐。对方不会获得你的订单或账号信息。</p>
+<p>有效期 30 天，登录相同账号的其他设备也会生效。任一端都能撤回并删除共享兴趣。拒绝不影响浏览。</p>
+<button hidden id="approve">允许使用商品兴趣</button><button id="cancel">取消</button></main>
+<script type="module">
+const site=location.hash.slice(1)
+const title=document.querySelector('#title'),detail=document.querySelector('#detail'),approve=document.querySelector('#approve'),cancel=document.querySelector('#cancel')
+cancel.onclick=()=>window.close()
+async function api(body){
+ const response=await fetch('/mall/api/local/privacy',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ const json=await response.json()
+ if(!response.ok)throw Error(response.status===401?'请先登录星选商城，再从原网站重新发起。':json.error||'暂时无法授权')
+ return json
+}
+function fail(e){title.textContent='未能完成授权';detail.textContent=e.message;approve.hidden=true;cancel.textContent='关闭'}
+try{
+ if(!window.opener || window.top!==window || !/^[a-z][a-z0-9_]{1,11}$/.test(site))throw Error('请从已接入的合作网站发起。')
+ const state=await api(),origin=state.peers[site]
+ const peer=state.options.find(x=>x.site===site)
+ if(!peer||!origin)throw Error('站点尚未配置。')
+ const timeout=setTimeout(()=>fail(Error('请求已过期，请返回原站重试。')),120000)
+ let received=false
+ window.addEventListener('message',e=>{
+   if(received||e.source!==window.opener||e.origin!==origin||e.data?.type!=='identity-ticket'||!/^[a-f0-9]{64}$/.test(e.data.ticket))return
+   received=true
+   title.textContent='允许'+peer.name+'使用商城兴趣？'
+   detail.textContent='商城账号 '+state.accountName+'　→　'+peer.name+' · '+origin
+   approve.hidden=false
+   approve.onclick=async()=>{
+     approve.disabled=true
+     try{
+       await api({action:'connect',identityTicket:e.data.ticket,target:site,expectedAccount:state.accountName})
+       clearTimeout(timeout)
+       window.opener.postMessage({type:'identity-complete'},origin)
+       approve.hidden=true
+       title.textContent='已完成授权'
+       detail.textContent='可在任一站点的隐私设置中撤回。'
+       cancel.textContent='关闭'
+     }catch(err){fail(err)}
+   }
+ })
+ window.opener.postMessage({type:'identity-ready'},origin)
+}catch(err){fail(err)}
+</script></html>

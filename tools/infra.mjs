@@ -57,12 +57,6 @@ export async function start(qa=false,build=false){
 }
 export function edgePath(){
  const candidates=[process.env.ECO_BROWSER,'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe']
- const downloads=process.env.PLAYWRIGHT_BROWSERS_PATH||'.runtime/browsers'
- if(fs.existsSync(downloads)){
-   for(const file of fs.readdirSync(downloads,{recursive:true})){
-     if(/(chrome-headless-shell|headless_shell)\.exe$/i.test(file))candidates.push(path.resolve(downloads,file))
-   }
- }
  return candidates.find(p=>p&&fs.existsSync(p))
 }
 export const root=path.resolve('test-results')

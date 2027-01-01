@@ -1,6 +1,7 @@
 package news.servlet;
 
 import eco.*;
+import news.dao.EditorialDao;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.*;
@@ -23,8 +24,12 @@ public final class TopicServlet extends HttpServlet {
                     var body=Json.read(req);
                     check(body.get("withdrawn") instanceof Boolean,"请选择操作");
                     boolean remove=Boolean.TRUE.equals(body.get("withdrawn"));
-                    if(d.update("UPDATE news_articles SET withdrawn=? WHERE id=? AND withdrawn=? AND published_at<=NOW()",remove,num(body,"id"),!remove)!=1)
+                    long articleId=num(body,"id");
+                    d.begin();
+                    EditorialDao.syncLegacyWithdraw(d,articleId,remove,uid,Auth.role(req));
+                    if(d.update("UPDATE news_articles SET withdrawn=? WHERE id=? AND withdrawn=? AND published_at<=NOW()",remove,articleId,!remove)!=1)
                         throw new ApiError(409,"文章状态已变化，请刷新");
+                    d.commit();
                 }
                 Json.send(resp,obj("items",d.list("SELECT id,title,channel,withdrawn FROM news_articles WHERE published_at<=NOW() ORDER BY published_at DESC,id")));
                 return;

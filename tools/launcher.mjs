@@ -1,4 +1,3 @@
-import {checkPorts} from './instance.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawn,spawnSync} from 'node:child_process'
@@ -31,7 +30,7 @@ async function closeProject(){
  }
 }
 try{
- await checkPorts()
+ fs.mkdirSync('.runtime',{recursive:true})
  if(['stop','reset','build'].includes(mode)){
    await closeProject()
    if(mode==='reset')await ensureReset()

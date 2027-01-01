@@ -50,7 +50,8 @@ public class CartServlet extends HttpServlet {
             if("/simulate".equals(req.getPathInfo())){
                 conn.setAutoCommit(false);
                 try{
-                    cartDao.simulateCheckout(conn,userId,body.get("items"));
+                    var checkout=cartDao.simulateCheckout(conn,userId,body.get("items"));
+                    mall.dao.OrderDao.record(conn,userId,checkout,Boolean.TRUE.equals(body.get("measure")));
                     var summary=buildCartSummary(conn,userId);
                     conn.commit();
                     eco.Json.send(resp,Maps.ok(summary));
@@ -151,6 +152,7 @@ public class CartServlet extends HttpServlet {
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("items", items);
+        summary.put("receipts",mall.dao.OrderDao.recent(conn,userId));
         summary.put("totalCount", totalCount);
         summary.put("totalCents", totalCents);
         summary.put("totalPrice", totalCents / 100.0);

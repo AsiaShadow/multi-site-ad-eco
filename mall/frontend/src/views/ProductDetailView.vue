@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import {guestView} from '../../../../common/privacy'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, CATEGORY_LABELS, type Product } from '../api/client'
 import Icon from '../components/Icon.vue'
+import RecommendationEntry from '../components/RecommendationEntry.vue'
+import { noteProductVisit } from '../stores/recommendation'
 import {
   compareStore,
   isInCompare,
@@ -33,6 +36,9 @@ const selectedSpecs = ref<Record<string, string>>({})
 const quantity = ref(1)
 const fromAdNotice = ref('')
 const reportedViewForId = ref<number>(0)
+let recentProductId = 0
+let viewAccount = 0
+let loadGeneration = 0
 let recordedId = 0
 const similarRef = ref<HTMLElement | null>(null)
 let historyTimer: number | null = null
@@ -109,11 +115,14 @@ const savingsAmount = computed(() => {
 const canPurchase = computed(() => Boolean(product.value && product.value.status === 'ON_SALE' && stock.value > 0))
 
 async function loadDetail(id: number) {
+  const generation = ++loadGeneration
+  clearHistoryTimer()
   loading.value = true
   errorMsg.value = ''
   fromAdNotice.value = ''
   try {
     const p = await api.getProduct(id)
+    if (generation !== loadGeneration || Number(route.params.id) !== id) return
     product.value = p
     activeImg.value = p.coverImage
     selectedSpecs.value = {}
@@ -135,14 +144,30 @@ async function loadDetail(id: number) {
     recordedId=0
     scheduleHistoryRecord(p.id)
   } catch (e: any) {
-    errorMsg.value = e.message || '加载商品详情失败'
+    if (generation === loadGeneration) errorMsg.value = e.message || '加载商品详情失败'
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) loading.value = false
   }
 }
 
 function triggerViewBehavior() {
+  // The initial id=0 is only a placeholder. A fast product response must not
+  // consume the one view for a signed-in shopper before /me resolves.
+  if (!session.loaded || product.value?.id !== Number(route.params.id)) return
   if (!product.value || product.value.status !== 'ON_SALE') return
+  if (viewAccount !== session.me.id) {
+    viewAccount = session.me.id
+    recentProductId = 0
+    reportedViewForId.value = 0
+  }
+  if (recentProductId !== product.value.id) {
+    recentProductId = product.value.id
+    noteProductVisit(recentProductId)
+  }
+  if (!session.me.id && reportedViewForId.value !== product.value.id) {
+    reportedViewForId.value = product.value.id
+    void guestView(product.value.id)
+  }
   if (session.me.linked && reportedViewForId.value !== product.value.id) {
     reportedViewForId.value = product.value.id
     reportBehaviorIfAllowed(product.value.id, product.value.category, 'VIEW')
@@ -232,13 +257,14 @@ watch(
   (val) => {
     const id = Number(val)
     reportedViewForId.value = 0
+    recentProductId = 0
     if (id > 0) loadDetail(id)
   },
   { immediate: true }
 )
 
 watch(
-  () => session.me.linked,
+  [() => session.loaded, () => session.me.linked],
   () => {
     triggerViewBehavior()
   }
@@ -257,7 +283,7 @@ function visibility(){
   else if(product.value && !loading.value)scheduleHistoryRecord(product.value.id)
 }
 document.addEventListener('visibilitychange',visibility)
-onBeforeUnmount(()=>{clearHistoryTimer();document.removeEventListener('visibilitychange',visibility)})
+onBeforeUnmount(()=>{loadGeneration++;clearHistoryTimer();document.removeEventListener('visibilitychange',visibility)})
 </script>
 
 <template>
@@ -375,6 +401,7 @@ onBeforeUnmount(()=>{clearHistoryTimer();document.removeEventListener('visibilit
 
           <h1 class="prod-name">{{ product.title }}</h1>
           <p class="prod-subtitle">{{ option ? product.subtitle.split(' · ')[0]+' · '+selectedSpecs[specs[0].name] : product.subtitle }}</p>
+          <RecommendationEntry v-if="product.status === 'ON_SALE'" compact />
 
           <div class="price-panel">
             <div class="price-main">
@@ -465,7 +492,7 @@ onBeforeUnmount(()=>{clearHistoryTimer();document.removeEventListener('visibilit
           <div class="pref-box">
             <div class="pref-head">
               <Icon name="shield" :size="14" class="pref-ok" />
-              <span>{{ session.historyPaused ? '浏览足迹记录已暂停' : '商品浏览将记录至个人足迹与价格追踪' }}</span>
+              <span>{{ !session.me.id ? '登录后可保存足迹与追踪价格' : session.historyPaused ? '本站浏览足迹记录已暂停' : '商品浏览将记录至个人足迹与价格追踪' }}</span>
             </div>
             <div class="pref-links">
               <router-link to="/history" class="pref-link">我的足迹</router-link>

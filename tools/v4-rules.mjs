@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import {randomBytes,randomUUID} from 'node:crypto'
+import {qaClient} from './v4-connect.mjs'
+
+export async function rulesAcceptance({base,password,browser,sql,out,keys}){
+ assert.equal(base,'http://localhost:18281/ads')
+ assert.equal(sql('SELECT DATABASE()'),'eco_qa_ads')
+ const stamp=randomBytes(4).toString('hex'),site='t'+stamp,slot=site.toUpperCase()+'_FEED'
+ const client=()=>qaClient(base)
+ const admin=client(),otherAdmin=client(),owner=client(),buyer=client(),guest=client(),merchant=client()
+ const login=(c,username)=>c('login',{username,password})
+ await login(admin,'admin');await login(otherAdmin,'admin')
+ const profile={name:'校准样例媒体',site,username:'rule_'+stamp,password,mediaType:'博客',creativeFormat:'STANDARD',origin:'https://'+site+'.example.org',note:'测试页面'}
+ const apply=await guest('console/onboard',profile)
+ await admin('console/site-review',{id:apply.id,status:'APPROVED',verified:true})
+ await login(owner,profile.username)
+ const {key}=await owner('console/rotate',{site})
+ const media=(path,m)=>guest('v3/'+path,{environment:'live',slot,...m},200,{'X-Site':site,'X-Key':key})
+ const mall=(path,m,status)=>guest('hub/'+path,m,status,{'X-Site':'mall','X-Key':keys.mall.key})
+ await media('check',{})
+ await login(buyer,'advertiser')
+ const campaign={requestId:randomUUID(),title:'规则变化验证',policy:'BROAD',mode:'CPC',media:site,productId:2,category:'audio',image:'/mall/images/prod-2-headphone.jpg',price:.32,budget:120,daily:12}
+ const ad=await buyer('console/create',campaign)
+ await admin('console/review',{id:ad.id,status:'APPROVED'})
+ const path='console/billing-rules'
+ const load=()=>admin(path+'?'+new URLSearchParams({site,slot}))
+ const send=(m,expect=200,who=admin)=>who(path,{site,slot,active:0,version:0,...m},expect)
+ await owner(path+'?'+new URLSearchParams({site,slot}),undefined,403)
+ await send({operation:'observe',clicks:3,views:45},403,buyer)
+ const state=await load()
+ assert.equal(state.mediaType,profile.mediaType)
+ assert.deepEqual(state.active,{revision:0,clicks:6,views:60})
+ const totals=()=>sql('SELECT (SELECT COUNT(*) FROM requests),(SELECT COUNT(*) FROM ledger),(SELECT SUM(balance) FROM members),(SELECT COUNT(*) FROM events)')
+ const baseline=totals()
+ await send({operation:'observe',clicks:1,views:120},400)
+ await send({operation:'observe',clicks:6,views:60},400)
+ const test=await send({operation:'observe',clicks:2,views:61})
+ assert.equal(test.changed,3);assert.equal(test.samples.length,16)
+ assert.equal(test.newFalsePositive,3)
+ assert.equal((await load()).active.revision,0)
+ await send({operation:'discard'},409)
+ const one={version:1,revision:1,reason:'已核对正常样本与复核范围'}
+ assert.deepEqual(await send({...one,operation:'replay'}),test)
+ assert.equal(totals(),baseline)
+ await send({...one,operation:'activate'},400)
+ await send({...one,operation:'activate',confirmed:true,revision:2},400)
+ assert.equal((await load()).active.revision,0)
+ await send({...one,operation:'activate',confirmed:true})
+ await send({...one,operation:'activate',confirmed:true},409,otherAdmin)
+ assert.equal((await load()).active.clicks,2)
+ assert.equal(totals(),baseline)
+ const ids=[]
+ for(let i=1;i<=3;i++){
+   const c=await media('ad-requests',{requestId:randomUUID(),context:{category:'audio'}})
+   assert.equal(c.creative.title,campaign.title);ids.push(c.requestId)
+   const event=type=>media('ad-events',{type,eventId:randomUUID(),eventToken:c.eventToken})
+   await event('DISPLAY')
+   const receipt=await event('CLICK')
+   assert.equal(!!receipt.held,i===3)
+   assert.equal(!!receipt.charged,i<3)
+ }
+ assert.equal(sql('SELECT COUNT(*) FROM ledger WHERE request_id IN ('+ids.join(',')+')'),'2')
+ const beforeReplay=totals()
+ await send({operation:'observe',active:1,version:1,clicks:9,views:64})
+ const two={active:1,version:2,revision:2}
+ const synthetic=await send({...two,operation:'replay'})
+ const enriched=await send({...two,operation:'replay',approvedSamples:true})
+ assert.equal(synthetic.samples.length,16)
+ assert.equal(enriched.samples.length,19)
+ assert(enriched.samples.filter(x=>x.source==='HISTORIC').every(x=>ids.includes(Number(x.ref.slice(1)))))
+ assert(!JSON.stringify(enriched).includes(key)&&!JSON.stringify(enriched).includes('token'))
+ if(browser){
+   const p=await browser.newPage({viewport:{width:1380,height:1000}})
+   p.setDefaultTimeout(12500)
+   try{
+     await p.goto(base+'/')
+     await p.locator('input[autocomplete=username]').fill('admin')
+     await p.locator('input[autocomplete=current-password]').fill(password)
+     await p.locator('.sign button.primary').click()
+     await p.locator('nav button').filter({hasText:'流量复核'}).click()
+     const view=p.locator('.ops .rules')
+     await view.locator('.disclosure').click()
+     await view.locator('select').first().selectOption(site)
+     await view.getByText(/观察中 V2/).waitFor()
+     await view.getByRole('button',{name:'重新回放'}).click()
+     await view.getByText(/本次回放 · 16 条/).waitFor()
+     assert(!await view.getByRole('button',{name:'确认启用'}).isEnabled())
+     await view.screenshot({path:out+'/rules.png'})
+     await p.setViewportSize({width:390,height:844})
+     await p.waitForTimeout(200)
+     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+     await view.screenshot({path:out+'/rules-mobile.png'})
+     await view.getByRole('button',{name:'放弃观察'}).click()
+     await view.getByText(/已结束观察/).waitFor()
+   }finally{await p.close()}
+ }else await send({...two,operation:'discard'})
+ const rollback={active:1,version:2,revision:0,operation:'rollback',confirmed:true,reason:'样本量不足，恢复初始设置'}
+ await send({...rollback,confirmed:false},400)
+ await send(rollback)
+ assert.deepEqual((await load()).active,{revision:3,clicks:6,views:60})
+ assert.equal(totals(),beforeReplay)
+ await send({...rollback,active:3,version:3,revision:2},400)
+ assert.deepEqual((await load()).active,{revision:3,clicks:6,views:60})
+ await admin('console/review',{id:ad.id,status:'PAUSED',reason:'验收归档'})
+ return 'T11 · 16 条合成样本及 3 条隔离历史样本；回放未改请求、事件、余额和账本。确认启用后第 3 笔点击待核，旧版冲突、取消、非法与默认回退均验证。'
+}

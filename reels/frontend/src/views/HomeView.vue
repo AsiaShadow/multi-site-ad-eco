@@ -8,7 +8,7 @@ import LightMark from '../components/LightMark.vue'
 import ReelIcon from '../components/ReelIcon.vue'
 import SearchSuggest from '../components/SearchSuggest.vue'
 import WatchLater from '../components/WatchLater.vue'
-import { notify, reelsSession } from '../stores/session'
+import { notify, openPrivacyPanel, reelsSession } from '../stores/session'
 
 const PAGE_SIZE = 16
 const searchKey=()=> 'reels_recent_searches_'+(reelsSession.me.id||'guest')
@@ -164,7 +164,11 @@ function onSearchKeyDown(e: KeyboardEvent) {
       e.preventDefault()
       return
     }
-    if(!e.repeat)clearSearch()
+    if (!e.repeat && (queryInput.value || appliedQuery.value)) {
+      clearSearch()
+    } else if (!e.repeat) {
+      search.value?.blur()
+    }
   }
 }
 
@@ -306,6 +310,25 @@ function onHeroImgLoad(e: Event) {
 function step(n: number) {
   if (features.value.length <= 1) return
   slide.value = (slide.value + n + features.value.length) % features.value.length
+}
+
+let heroTouchX = 0
+let heroTouchY = 0
+function onHeroTouchStart(e: TouchEvent) {
+  const t = e.touches[0]
+  if (!t) return
+  heroTouchX = t.clientX
+  heroTouchY = t.clientY
+}
+function onHeroTouchEnd(e: TouchEvent) {
+  if (features.value.length <= 1) return
+  const t = e.changedTouches[0]
+  if (!t) return
+  const dx = t.clientX - heroTouchX
+  const dy = t.clientY - heroTouchY
+  if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    step(dx < 0 ? 1 : -1)
+  }
 }
 
 const results = computed(() => displayVideos.value.filter((v) => v !== hero.value))
@@ -499,10 +522,33 @@ watch(
   { immediate: true }
 )
 
-onMounted(() => window.addEventListener('keydown', focusSearch))
+let returnFocusBeforePrivacy: HTMLElement | null = null
+function onPrivacyOpened() {
+  const active = document.activeElement
+  returnFocusBeforePrivacy = active instanceof HTMLElement ? active : null
+}
+function onPrivacyClosed() {
+  const target = returnFocusBeforePrivacy
+  returnFocusBeforePrivacy = null
+  if (target && document.contains(target)) {
+    window.requestAnimationFrame(() => {
+      if (document.contains(target)) target.focus({ preventScroll: true })
+    })
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', focusSearch)
+  window.addEventListener('privacy-opened', onPrivacyOpened)
+  window.addEventListener('open-privacy', onPrivacyOpened)
+  window.addEventListener('privacy-closed', onPrivacyClosed)
+})
 onBeforeUnmount(() => {
   endPreview()
   window.removeEventListener('keydown', focusSearch)
+  window.removeEventListener('privacy-opened', onPrivacyOpened)
+  window.removeEventListener('open-privacy', onPrivacyOpened)
+  window.removeEventListener('privacy-closed', onPrivacyClosed)
 })
 </script>
 
@@ -554,6 +600,15 @@ onBeforeUnmount(() => {
         />
       </div>
       <div class="actions">
+        <button
+          type="button"
+          class="btn btn-glass mob-privacy"
+          aria-label="隐私与推荐设置"
+          title="隐私与推荐设置"
+          @click="openPrivacyPanel"
+        >
+          <ReelIcon name="shield" :size="16" />
+        </button>
         <router-link :to="admin ? '/review' : '/studio'" class="btn btn-rose publish">
           <ReelIcon :name="admin ? 'shield' : 'plus'" :size="18" />
           <span>{{ admin ? '审核作品' : '发布视频' }}</span>
@@ -595,6 +650,8 @@ onBeforeUnmount(() => {
         aria-label="精选轮播"
         @keydown.left.prevent="step(-1)"
         @keydown.right.prevent="step(1)"
+        @touchstart.passive="onHeroTouchStart"
+        @touchend="onHeroTouchEnd"
       >
         <img
           v-if="heroPortrait"
@@ -644,6 +701,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-if="features.length > 1" class="paging">
+          <span class="slide-count" aria-live="polite">{{ (slide % features.length) + 1 }} / {{ features.length }}</span>
           <button aria-label="上一部精选" class="arr" @click="step(-1)">
             <ReelIcon name="arrow-left" />
           </button>
@@ -712,10 +770,11 @@ onBeforeUnmount(() => {
           {{ heading }}
           <small>{{ results.length }}</small>
         </h2>
-        <div class="filters" aria-label="按分类筛选">
+        <div class="filters" data-testid="home-channel-filters" aria-label="按分类筛选">
           <button
             v-for="(name, key) in categories"
             :key="key"
+            :data-testid="`cat-chip-${key}`"
             :aria-pressed="category === key"
             @click="filter({ category: key === 'all' ? undefined : key })"
           >
@@ -723,13 +782,6 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="tool-selects">
-          <select
-            aria-label="按时长筛选"
-            :value="durationMode"
-            @change="filter({ dur: ($event.target as HTMLSelectElement).value === 'all' ? undefined : ($event.target as HTMLSelectElement).value })"
-          >
-            <option v-for="d in durationOptions" :key="d.key" :value="d.key">{{ d.label }}</option>
-          </select>
           <select
             aria-label="视频排序"
             :value="sortMode"
@@ -741,6 +793,21 @@ onBeforeUnmount(() => {
             <option value="liked">最多点赞</option>
           </select>
         </div>
+      </div>
+
+      <!-- Quick Duration Filter Pills (one-tap touch & keyboard friendly) -->
+      <div class="dur-strip" role="group" aria-label="快速按时长筛选">
+        <button
+          v-for="d in durationOptions"
+          :key="d.key"
+          type="button"
+          :data-testid="`dur-chip-${d.key}`"
+          :class="['dur-pill', { active: durationMode === d.key }]"
+          :aria-pressed="durationMode === d.key"
+          @click="filter({ dur: d.key === 'all' ? undefined : d.key })"
+        >
+          {{ d.label }}
+        </button>
       </div>
 
       <!-- Active Filter Chips -->
@@ -782,9 +849,15 @@ onBeforeUnmount(() => {
                   disablepictureinpicture
                 ></video>
                 <span v-if="!v.posterUrl?.includes('/motion-')" class="cat-badge">{{ CAT_LABELS[v.category] || v.category }}</span>
+                <span
+                  v-if="v.lastPositionSec && v.lastPositionSec > 0 && v.lastPositionSec < v.durationSec - 1 && !reelsSession.historyPaused"
+                  class="watched-tag"
+                >
+                  看到 {{ formatDuration(v.lastPositionSec) }}
+                </span>
                 <span class="stamp">{{ formatDuration(v.durationSec) }}</span>
                 <i
-                  v-if="v.lastPositionSec"
+                  v-if="v.lastPositionSec && !reelsSession.historyPaused"
                   :style="{ width: Math.min(100, (v.lastPositionSec * 100) / Math.max(1, v.durationSec)) + '%' }"
                 ></i>
               </router-link>
@@ -974,6 +1047,9 @@ kbd {
   height: 38px;
   font-size: 14px;
 }
+.mob-privacy {
+  display: none;
+}
 
 /* Skeleton */
 .skeleton-wrap {
@@ -1128,6 +1204,17 @@ h1 {
   bottom: 18px;
   right: 22px;
   gap: 4px;
+}
+.slide-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 16, 22, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  margin-right: 4px;
 }
 .arr {
   border-radius: 50%;
@@ -1379,6 +1466,43 @@ h2 small {
 .af-reset:hover {
   color: #fff;
 }
+.dur-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.dur-strip::-webkit-scrollbar {
+  display: none;
+}
+.dur-pill {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dur-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.dur-pill.active {
+  background: rgba(250, 64, 89, 0.16);
+  border-color: rgba(250, 64, 89, 0.45);
+  color: #ffd5dc;
+}
+.dur-pill:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
+}
 
 /* Video Grid */
 .grid {
@@ -1436,6 +1560,41 @@ h2 small {
   font-size: 11px;
   font-weight: 600;
   backdrop-filter: blur(6px);
+}
+.watched-tag {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(250, 64, 89, 0.88);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.v-card {
+  transition: transform 0.2s ease;
+}
+.v-card:hover {
+  transform: translateY(-2px);
+}
+.frame-link:focus-visible,
+.v-title:focus-visible,
+.filters button:focus-visible,
+.tool-selects select:focus-visible,
+.cp-link:focus-visible,
+.cp-sub:focus-visible,
+.rail-action:focus-visible,
+.af-chip:focus-visible,
+.arr:focus-visible,
+.dot:focus-visible,
+.play:focus-visible,
+.resume:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
 }
 .stamp {
   position: absolute;
@@ -1564,8 +1723,17 @@ h2 small {
   }
 }
 @media (max-width: 900px) {
+  .discover {
+    padding-bottom: 84px;
+  }
   .mobile {
     display: block;
+  }
+  .mob-privacy {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    padding: 0;
   }
   .actions .publish {
     display: none;
@@ -1577,7 +1745,7 @@ h2 small {
 }
 @media (max-width: 690px) {
   .discover {
-    padding: 0 14px 28px;
+    padding: 0 14px 84px;
   }
   header {
     height: auto;
@@ -1590,7 +1758,14 @@ h2 small {
     flex-basis: 100%;
   }
   form {
-    height: 39px;
+    height: 40px;
+  }
+  input {
+    font-size: 15px;
+  }
+  .clear-x {
+    width: 30px;
+    height: 30px;
   }
   kbd {
     display: none;
@@ -1600,8 +1775,28 @@ h2 small {
   }
   .actions .btn {
     font-size: 13px;
-    height: 33px;
+    height: 34px;
     padding: 0 13px;
+  }
+  .rail-action {
+    display: none;
+  }
+  .filters {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .filters::-webkit-scrollbar {
+    display: none;
+  }
+  .filters button {
+    flex: none;
+  }
+  .minimal {
+    width: 32px;
+    height: 32px;
   }
   .hero {
     height: 245px;
@@ -1653,8 +1848,21 @@ h2 small {
     right: 12px;
     gap: 2px;
   }
+  .slide-count,
   .arr {
     display: none;
+  }
+  .resume {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 6px 8px;
+  }
+  .resume span {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .resume-pos {
+    margin-left: auto;
   }
   h2 {
     font-size: 18px;
@@ -1692,8 +1900,13 @@ h2 small {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dot:after {
+  .dot:after,
+  .v-card,
+  .frame {
     transition: none;
+  }
+  .v-card:hover {
+    transform: none;
   }
 }
 </style>

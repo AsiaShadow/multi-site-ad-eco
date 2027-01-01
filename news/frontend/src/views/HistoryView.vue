@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { CHANNEL_LABELS, newsApi, type HistoryItem } from '../api/client'
+import { clearReadMemory, removeReadMemory } from '../api/readMemory'
 import NewsIcon from '../components/NewsIcon.vue'
 import { newsSession, notify, openPrivacyPanel, refreshHistorySummary } from '../stores/session'
 
@@ -12,6 +13,16 @@ const errorMsg = ref('')
 const keyword = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 const channel = ref('all')
+const phase = ref('all')
+const progressOf=(it:HistoryItem)=>Math.max(0,Math.min(100,Math.round(it.position||0)))
+const matches=(it:HistoryItem,key:string)=>key==='all'||(it.available&&(key==='done'?progressOf(it)>=95:progressOf(it)<95))
+const stages=computed(()=>[['all','全部'],['open','未读完'],['done','已读完']].map(([key,label])=>({
+  key,label,count:matching.value.filter(it=>matches(it,key)).length
+})))
+const nextRead=computed(()=>filtered.value.find(it=>matches(it,'open')&&it.position>5))
+const filtered=computed(()=>matching.value.filter(it=>matches(it,phase.value)))
+function resetFilters(){phase.value='all';channel.value='all';keyword.value=''}
+let requestId=0
 
 function clearKeyword() {
   keyword.value = ''
@@ -27,7 +38,7 @@ const channels = [
   { key: 'outdoor', label: '山野户外' }
 ]
 
-const filtered = computed(() =>
+const matching = computed(() =>
   items.value.filter((it) => {
     if (channel.value !== 'all' && it.category !== channel.value) return false
     if (keyword.value.trim()) {
@@ -57,6 +68,7 @@ const grouped = computed(() => {
 })
 
 async function load() {
+  const run=++requestId
   if (newsSession.me.id <= 0) {
     items.value = []
     return
@@ -65,6 +77,7 @@ async function load() {
   errorMsg.value = ''
   try {
     const res = await newsApi.getHistory()
+    if(run!==requestId)return
     items.value = Array.isArray(res.items) ? res.items : []
     paused.value = Boolean(res.paused)
     personalized.value = res.personalized !== false
@@ -72,15 +85,17 @@ async function load() {
     newsSession.historyPaused = paused.value
     newsSession.historyPersonalized = personalized.value
   } catch (e: any) {
+    if(run!==requestId)return
     errorMsg.value = e.message || '加载阅读历史失败'
   } finally {
-    loading.value = false
+    if(run===requestId)loading.value = false
   }
 }
 
 async function deleteItem(id: number) {
   try {
     await newsApi.postHistory({ action: 'delete', id })
+    removeReadMemory(newsSession.me.id, id)
     newsSession.historyEpoch += 1
     items.value = items.value.filter((x) => x.id !== id)
     newsSession.recentHistory = items.value
@@ -93,6 +108,7 @@ async function deleteItem(id: number) {
 async function clearAll() {
   try {
     await newsApi.postHistory({ action: 'clear' })
+    clearReadMemory(newsSession.me.id)
     newsSession.historyEpoch += 1
     items.value = []
     clearConfirmOpen.value = false
@@ -128,7 +144,9 @@ async function togglePersonalize() {
 }
 
 onMounted(load)
-watch(() => newsSession.me.id, load)
+watch(() => newsSession.me.id, () => {
+  items.value=[];resetFilters();clearConfirmOpen.value=false;load()
+})
 </script>
 
 <template>
@@ -202,6 +220,21 @@ watch(() => newsSession.me.id, load)
         </div>
       </div>
 
+      <section v-if="items.length&&!loading&&!errorMsg" class="shelf" aria-label="阅读进度">
+        <div class="shelf-tabs">
+          <button v-for="f in stages" :key="f.key" :aria-pressed="phase===f.key" @click="phase=f.key">{{f.label}} <span>{{f.count}}</span></button>
+        </div>
+        <div class="shelf-lead" v-if="nextRead">
+          <img :src="nextRead.image" alt="">
+          <div class="resume-text">
+            <small>接着读　·　{{CHANNEL_LABELS[nextRead.category]}}　{{progressOf(nextRead)}}%</small>
+            <strong>{{nextRead.title}}</strong>
+            <div class="shelf-track"><i :style="{width:progressOf(nextRead)+'%'}"></i></div>
+          </div>
+          <router-link class="continue-story" :to="'/article/'+nextRead.id+'?pos='+progressOf(nextRead)">继续阅读 →</router-link>
+          <router-link class="restart-story" :to="'/article/'+nextRead.id+'?fromStart=1'">从头读</router-link>
+        </div>
+      </section>
       <div v-if="paused" class="pause-bar">
         <NewsIcon name="alert" :size="14" />
         <span>当前已暂停保存新的阅读历史，主动收藏与既有历史不受影响。</span>
@@ -217,7 +250,7 @@ watch(() => newsSession.me.id, load)
         <h3>{{ items.length === 0 ? '暂无阅读历史' : '当前筛选下无匹配记录' }}</h3>
         <p>{{ items.length === 0 ? '打开任意报道阅读片刻后，将自动保存在此处' : '试试切换全部频道或清除关键词' }}</p>
         <router-link v-if="items.length === 0" to="/" class="btn btn-primary btn-sm">去读头条</router-link>
-        <button v-else class="btn btn-outline btn-sm" @click="channel = 'all'; keyword = ''">重置筛选</button>
+        <button v-else class="btn btn-outline btn-sm" @click="resetFilters">重置筛选</button>
       </div>
 
       <div v-else class="groups">
@@ -389,5 +422,21 @@ watch(() => newsSession.me.id, load)
 
 @media (max-width: 640px) {
   .row { grid-template-columns: 1fr; }
+}
+.shelf{margin-block:18px}.shelf-tabs,.shelf-tabs button{display:flex;align-items:center;gap:6px}
+.shelf-tabs button:hover{color:#a52326}.shelf-tabs button{appearance:none;border:0;background:none;cursor:pointer;font-family:inherit;font-size:14px;color:#675f59;min-height:40px;padding:6px 12px;border-bottom:2px solid transparent;font-weight:600}
+.shelf-tabs button[aria-pressed=true]{border-color:#b52225;color:#b52225}.shelf-tabs span{font-size:12px;opacity:.82}
+.shelf-lead{display:grid;grid-template-columns:138px minmax(0,1fr) auto auto;align-items:center;gap:20px;background:linear-gradient(105deg,#fff,#fcf3ed);padding:18px;border:1px solid #eddfd8;border-radius:16px;margin-top:12px;box-shadow:0 6px 20px #60221105}
+.shelf-lead img{height:90px;width:100%;object-fit:cover;border-radius:9px}
+.resume-text small{color:#9f3329;font-weight:650;font-size:12px}
+.resume-text strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-block:5px 12px;font-size:17px;line-height:1.5}
+.shelf-track{height:4px;max-width:360px;background:#eaddd6;border-radius:5px;overflow:hidden}.shelf-track i{display:block;height:100%;background:#c2382b}
+.shelf-lead a{display:grid;place-items:center;font-size:14px;min-height:40px;border-radius:22px;transition:background .2s;font-weight:600}
+.continue-story{padding-inline:18px;background:#b82222;color:white}.continue-story:hover{color:#fff;background:#971b1b}
+.restart-story{color:#714740;padding-inline:8px}.restart-story:hover{background:#f7e5de}
+@media(max-width:760px){
+.shelf-lead{grid-template-columns:92px minmax(0,1fr);gap:12px;padding:14px}
+.resume-text strong{font-size:15px}.shelf-lead img{height:82px}.shelf-lead .continue-story{grid-column:2;grid-row:2}.restart-story{grid-column:1;grid-row:2}
+.shelf-tabs{justify-content:space-between}.shelf-tabs button{padding-inline:6px;font-size:13px}
 }
 </style>

@@ -21,6 +21,7 @@ onMounted(() => {
       <div class="container foot-inner">
         <span><strong>潮汐资讯 TideNews</strong> · 深度评测、产业观察与生活志</span>
         <div class="links">
+          <router-link to="/contribute">投稿工作台</router-link>
           <router-link to="/history">阅读历史</router-link>
           <router-link to="/bookmarks">我的收藏</router-link>
           <button type="button" class="foot-btn" @click="openPrivacyPanel">隐私与推荐设置</button>

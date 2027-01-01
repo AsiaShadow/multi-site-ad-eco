@@ -1,0 +1,180 @@
+[
+  {
+    "g": "概览",
+    "title": "四站广告生态",
+    "kind": "cover"
+  },
+  {
+    "g": "概览",
+    "title": "按任务查阅",
+    "kind": "toc"
+  },
+  {
+    "g": "概览",
+    "title": "部署与模块关系",
+    "kind": "architecture",
+    "intro": "A、B 是本次推荐的两台主机。第三方使用自己的网络和技术栈，无需部署我们的商城、资讯站或视频站。"
+  },
+  {
+    "g": "概览",
+    "title": "从浏览器到数据库",
+    "intro": "同一个页面往往会发出两类请求。页面数据交给本站处理，广告协作由本站服务器向聚量发起。用户不需要登录聚量。",
+    "body": "<div class=\"flow\"><span>浏览器操作</span></div><h3>一次请求经过的层次</h3><table><colgroup><col style=\"width:18%\"><col style=\"width:34%\"><col style=\"width:48%\"></colgroup><thead><tr><th>层次</th><th>具体实现</th><th>在请求里做什么</th></tr></thead><tbody><tr><td>页面和状态</td><td>Vue 3、TypeScript、Vite</td><td>输入搜索条件、切换页面、发起 fetch，按响应更新列表、进度或错误。</td></tr><tr><td>Web 入口</td><td>Tomcat 与 Jakarta Servlet</td><td>更具体的业务路径交给各站 Servlet。通用 /api/* 请求由 Gateway 处理。</td></tr><tr><td>会话和权限</td><td>Auth.doFilter、Auth.login</td><td>用本站会话识别用户，检查请求、角色和设备凭证。广告后台额外解析当前机构。</td></tr><tr><td>业务层</td><td>ConsoleService、Delivery 等</td><td>检查角色、站点、计划与证据，决定能否调用下一个模块。</td></tr><tr><td>数据层</td><td>Db、Dao、各站专用 DAO</td><td>Db 用 HikariCP 管理连接池。DAO 借连接执行参数化 SQL，把查询结果交回业务层。</td></tr><tr><td>响应</td><td>Json.send、HTTP 状态码</td><td>前端收到 JSON 后渲染。无匹配广告用 204，前端收起广告位，不影响正文。</td></tr></tbody></table><h3>DAO 如何划分事务</h3><p><code>common/src/main/java/eco/Dao.java</code> 封装 <code>one</code>、<code>list</code>、<code>insert</code>、<code>update</code>。它通过 PreparedStatement 绑定参数。<code>begin</code> 设为读已提交，<code>commit</code> 完成提交，离开作用域时未提交的事务会回滚。</p><p>例如管理员确认导入 20 件商品时，控制台开启事务，WebCatalog 和 CatalogDao 共用这条连接。只要有一条校验失败，本批都不会落库。商城的购物车和商品查询则使用自己的 CartDao、ProductDao。</p><div class=\"tip\"><strong>查看源码</strong><span>公共逻辑在 common/src/main/java/eco，聚量在 ads/src/main/java/eco。业务站在各自的 src/main/java/站点名 目录，前端都在 frontend/src。</span></div>"
+  },
+  {
+    "g": "接入",
+    "title": "第一次接入，先判断你拥有什么",
+    "intro": "对方只需要收到一个公开指南地址。按他的业务发对应链接，避免把私有部署包、预置账号或站点密钥交给合作方。",
+    "body": "<pre>https://&lt;聚量主机&gt;:&lt;HTTPS 端口&gt;/ads/connect/</pre><table><colgroup><col style=\"width:25%\"><col style=\"width:34%\"><col style=\"width:41%\"></colgroup><thead><tr><th>对方提供什么</th><th>发给他的入口</th><th>第一项可验收成果</th></tr></thead><tbody><tr><td>店铺或商品链接</td><td><code>#merchant</code> 快速注册个人或企业商家。</td><td>建立店铺，上传图片，填写直达链接，送一条广告审核。</td></tr><tr><td>自己的商城网站</td><td><code>#commerce</code> 申请新商城，或认领已登记商城。</td><td>独立核验来源，通过审核后手填或导入商品，创建普通广告。</td></tr><tr><td>网页上的广告位</td><td><code>#publisher</code> 登记发布商，说明受众和版式。</td><td>审核后将一行代码放在登记页面，看到演示广告和测试点击回执。</td></tr></tbody></table><h3>哪些步骤可以等到以后</h3><ol class=\"steps\"><li><strong>只推广商品链接</strong><div>店主没有平台服务器权限也可以投放。无需接入 SDK，无需获得全站订单或访客数据。</div></li><li><strong>管理商品数量少</strong><div>独立商城先用表单或 CSV。已有商品系统需要持续同步时，再由负责人领取后端凭证。</div></li><li><strong>接入媒体站</strong><div>预览不计费，正式展示才需要服务端。只展示普通广告时，接入器不用读取用户 ID 或 Cookie。</div></li><li><strong>启用个性化或效果</strong><div>在站点业务权限之外，分别取得访客对相应用途的许可。证据不够就降级为普通广告。</div></li></ol><div class=\"tip\"><strong>按部署地址生成链接</strong><span>「部署助手.html」中展开「查看访问链接与高级分站配置」，填写地址生成三条链接。也可单独发送 AdEco-Partners-V4.0-Connect.zip。对方解压后打开「开始接入.html」，填写聚量地址即可进入申请。无需发送站点安装包。</span></div>"
+  },
+  {
+    "g": "接入",
+    "title": "独立商城怎样完成入驻",
+    "intro": "新商城完成申请、核验和审批后就能在后台维护目录。只有原先已经登记、尚未绑定负责人的商城，才需要走认领流程。",
+    "body": "<div class=\"flow\"><span>提交资料</span></div><ol class=\"steps\"><li><strong>申请人提交资料</strong><div>在「电商平台入驻」填写负责人账号、机构、业务联系方式、商城源地址、商品页和隐私页。可输入域名或 IP 加端口。界面建议一个可修改的站点代号。直接提交不需要草稿验证码。</div></li><li><strong>保存两份用途不同的东西</strong><div>私有回执只用来查询与补件，妥善保管。唯一需要公开的是 adpulse.txt，放到网站根目录的 /.well-known/ 下。文件有效 30 分钟，过期后更新并重新上传。</div></li><li><strong>管理员核验</strong><div>在「站点管理 → 入驻审核」核对来源和端口后发起检查。LandingPolicy.prove 连接审核过的公网地址，分别读取验证文件和样例商品页，核验证书与响应，拒绝跳转。隐私页、联系人和授权材料由人核实。</div></li><li><strong>获批或补件</strong><div>管理员可以退回并指定需要补充的字段。通过后用申请账号登录。获批前可以撤回。认领还需原机构确认及工单，原余额、计划和凭证保持独立。</div></li></ol><h3>后台如何防止重复开通</h3><p><code>POST /ads/api/console/commerce-intake</code> 对应 CommerceIntake.apply。管理员的 commerce-proof 和 commerce-review 由 ConsoleService.action 转入 CommerceIntake.review。事务锁定申请，核对 revision 和有效期后更新 users、members、partners、commerce_sites。</p><div class=\"warn\"><strong>自签测试证书</strong><span>管理员可展开证书选项，只选单张站点公钥证书，再通过不同渠道核对 SHA-256 指纹。仅此商城的精确 HTTPS 源适用。换证从已通过申请的「详情 → 管理商城证书」重新核验。不要上传私钥、PFX 或根证书。</span></div>"
+  },
+  {
+    "g": "接入",
+    "title": "先上架商品，再决定是否写代码",
+    "intro": "进入「商城接入」。商品目录始终在前面，自动同步工具折叠在下方。两种入口使用相同的商品和计划审核规则。",
+    "body": "<h3>少量商品用表单或 CSV</h3><pre>商品编号,商品名称,类目,商品链接,状态\nEAR-01,轻量耳机,音频,/products/101,在售\nCAM-09,旅行相机,摄影,/products/209,在售</pre><p>保持 UTF-8 编码和五列表头。每批 1–100 件，类目支持运动、音频、摄影、户外，状态填在售或下架。带逗号的名称用双引号包住。商品路径必须在已核验源下，不带查询串、片段或跳转参数。</p><table><colgroup><col style=\"width:19%\"><col style=\"width:40%\"><col style=\"width:41%\"></colgroup><thead><tr><th>操作</th><th>数据去向</th><th>怎样检查</th></tr></thead><tbody><tr><td>导入预览</td><td>ProductIntake.vue 调用 catalogFile.ts，再发至 <code>console/catalog-import</code>。</td><td>WebCatalog.run 检查每行，显示新增、更新、下架、无变化和具体错误。预览不写商品。</td></tr><tr><td>确认保存</td><td>原始行和预览摘要一起提交。服务端复查 SKU 与目录版本。</td><td>商品被别人改动时返回 409，重新预览。接口维护的商品不能被表格覆盖。</td></tr><tr><td>创建广告</td><td>目录的「创建广告」带入商品、类目和落地页。</td><td>手工商品可先做普通投放。计划仍需素材、预算、有效日期、审核和可用余额。</td></tr></tbody></table><h3>自动同步用现有服务器</h3><p>下载 commerce.zip 和无密钥的 shop.env。填写本站沙箱密钥并检查。换为 live 与对应密钥，检查通过后再同步。产品文件由商城维护，更新时递增 revision。</p><pre>node --env-file=shop.env adpulse-shop.mjs --check\nnode adpulse-shop.mjs --validate product.json\nnode --env-file=shop.env adpulse-shop.mjs --sync product.json</pre><div class=\"tip\"><strong>同名商品怎样隔离</strong><span>Commerce.mapped 用站点和 SKU 共同定位商品。CatalogDao.product 处理版本。普通广告、行为数据许可和订单回传权限各自独立。</span></div>"
+  },
+  {
+    "g": "接入",
+    "title": "发布商从预览到正式展示",
+    "intro": "适用于资讯、博客、论坛、工具或视频等不同网站。媒体形式可以自填，通用和竖版广告位复用同一套接入协议。",
+    "body": "<ol class=\"steps\"><li><strong>登记网站</strong><div>在「第三方网站入驻」填写网站、媒体形式、版式和运营说明。保存私有回执，将公开验证文件放到指定路径。管理员人工核对来源和文件，审核通过后再登录。</div></li><li><strong>预览一行代码</strong><div>进入「站点管理 → 接入广告」，选广告位和页面分类。把预览代码放进已登记的页面，重新打开页面，点一次“测试点击”。在向导刷新进度，应先后看到展示和点击。</div></li><li><strong>准备正式服务</strong><div>在向导切换「正式接入」。下载 publisher.zip 与 adpulse.env。负责人生成凭证，先用沙箱密钥运行检查，再切到正式环境。原网站服务器将同源 POST /adpulse 交给接入器。</div></li><li><strong>换成正式代码</strong><div>使用向导生成的正式标签。收到正式展示后，进入开发者中心核对回执。已连接但没有广告时，先看投放日期、计划媒体范围和可用余额。</div></li></ol><h3>正式标签示意</h3><pre>&lt;script async src=\"https://ads.example.org/ads/adpulse.js\"\n  data-site=\"myblog\" data-slot=\"MYBLOG_FEED\"\n  data-category=\"audio\" data-endpoint=\"/adpulse\"&gt;&lt;/script&gt;</pre><p>示例域名和编号必须换成工作台生成的值。网页预览不含 data-endpoint。已有后端可自写 HTTPS JSON 调用，配套 Node.js 接入器默认只监听本机 8787 端口。</p><div class=\"tip\"><strong>前后端各做什么</strong><span>adpulse.js 负责加载、关闭、解释与可见性。adpulse-connect.mjs 核对来源和广告位，只转发约定字段，用临时句柄隔离上游事件凭证。它默认只接普通广告，进程重启后旧句柄失效。</span></div>"
+  },
+  {
+    "g": "接入",
+    "title": "店主用商品链接投放",
+    "intro": "把店主看作购买广告的广告主。只要有受支持的直达链接和可用于推广的图片，店主可以在工作台创建广告，无需管理电商平台的服务器。",
+    "body": "<div class=\"flow\"><span>注册商家</span></div><table><colgroup><col style=\"width:28%\"><col style=\"width:72%\"></colgroup><thead><tr><th>可接受的链接</th><th>受控演示格式示意</th></tr></thead><tbody><tr><td>淘宝、天猫商品</td><td><code>https://item.taobao.com/item.htm?id=123456</code> 或域名 detail.tmall.com 的同格式详情页。</td></tr><tr><td>京东商品</td><td><code>https://item.jd.com/123456.html</code></td></tr><tr><td>亚马逊商品</td><td><code>https://www.amazon.com/dp/B000000000</code>。也支持代码列出的日本、英国、德国站点。</td></tr><tr><td>部分店铺和活动</td><td>淘宝数字店铺域名、京东 mall.jd.com 的店铺首页，以及符合规则的 pro.jd.com 活动路径。</td></tr></tbody></table><p>表中均为格式示例，没有访问或核实对应商品。填写自己有权宣传的真实地址。短链、登录跳转和多余参数可能无法通过，请从商品详情页复制原始链接。</p><h3>按店铺核对消耗</h3><p><code>MerchantDao.register</code> 建立商家。<code>Operations.change</code> 的 store 分支维护 shop_profiles。多个店铺共用机构余额，各自查看计划与花费。停用店铺后，关联计划暂停，恢复店铺后需重新送审。</p><p><code>console/preview</code> 交给 MerchantDao.parse 识别站点、提取商品号并规范化 URL。保存时 MerchantDao.resolve 再检查店铺、链接、声明和素材。审核人员人工核实真实落地内容，平台不会后台抓取这些电商站。</p><div class=\"warn\"><strong>链接能证明什么</strong><span>广告平台知道广告是否被展示或点击，无法凭店铺链接知道顾客是否付款。只有另行获批的报表提供方才能提交按日订单汇总，这类汇总不能拆成某个访客的购买记录。</span></div>"
+  },
+  {
+    "g": "聚量智投",
+    "title": "投放计划、素材和审核",
+    "intro": "广告主决定推广内容、目标媒体、日期和预算，平台管理员决定能否分发。发布商只管理自己的网站和展示空间。",
+    "body": "<table><colgroup><col style=\"width:21%\"><col style=\"width:34%\"><col style=\"width:45%\"></colgroup><thead><tr><th>工作台模块</th><th>操作入口</th><th>核心实现</th></tr></thead><tbody><tr><td>概览与资金</td><td>查看余额、消耗和趋势。使用测试金演示。</td><td>DashboardDao.load 按工作区取汇总。console/fund 或管理员 credit 只调整模拟余额。</td></tr><tr><td>计划与创意</td><td>选择商品或店铺、出价方式、投放媒体、匹配策略、日期和素材。</td><td>Delivery.create 校验商品状态、预算、通用图和竖版图。创建时带请求号，避免同一提交重复创建。</td></tr><tr><td>日历与对比</td><td>按日期、状态、标题或编号筛选，多计划对比，检查投放期。</td><td>App.vue 筛选计划。CampaignCalendar.vue 和 CampaignCompare.vue 复用已授权的计划数据。</td></tr><tr><td>广告审核</td><td>管理员检查图片、标题、链接、店铺、声明和预算。可以指出需要修改的项目。</td><td>ConsoleService.action 的 review 分支锁定待审计划，核对落地页后更新状态、审核依据和版本快照。</td></tr><tr><td>投放复核</td><td>管理员查看历史决定、暂停及重新核验。广告主查审核意见。</td><td>Operations.snapshot 保留当时资料，recheck 再检查当前链接和素材。外链批准通常有效 30 天。</td></tr></tbody></table><h3>一条计划为什么暂时看不到</h3><p>按顺序检查计划是否已经通过、日期是否命中、商品是否在售、媒体是否匹配、账户余额和日限额是否充足，最后看广告位、站点状态、定向和频次。通过审核只是获得参与筛选的资格。</p><div class=\"tip\"><strong>演示建议</strong><span>先创建一条 BROAD 普通计划验证素材与跳转，再验证定向。先排除余额、时间和媒体范围的问题，能避免把无填充误判成授权失败。</span></div>"
+  },
+  {
+    "g": "聚量智投",
+    "title": "机构、站点和权限",
+    "intro": "管理员日常只需要在「站点管理」中切换入驻审核和已接入站点。地址配置、机构账户和具体业务权限各自有明确的作用范围。",
+    "body": "<table><colgroup><col style=\"width:22%\"><col style=\"width:33%\"><col style=\"width:45%\"></colgroup><thead><tr><th>模块</th><th>谁能操作</th><th>影响范围</th></tr></thead><tbody><tr><td>会员管理</td><td>管理员审批机构席位、冻结或恢复机构、核实双业务授权。</td><td>WorkspaceDao.resolve 按登录人、所属机构和 X-Workspace 确定工作区。站点员工不能自行成为机构负责人。</td></tr><tr><td>入驻审核</td><td>管理员审核发布商和商城，按机构确认认领或退回补件。</td><td>SiteCenter.vue 汇总两类申请。PublisherSites.review 与 CommerceIntake.review 分别处理，保留各自的审核记录。</td></tr><tr><td>已接入站点</td><td>管理员查看状态、按用途开关能力、暂停服务。</td><td>SitePolicy.change 核对版本，调整商品、投放、广告位、兴趣与转化等能力。暂停时撤销相关授权。</td></tr><tr><td>多站点发布商</td><td>机构负责人增加子站。运营席位只处理授权范围内的站点。</td><td>PublisherSites.manages、writable 控制读写。按子站统计，采用请求时记录的收款主体分账。</td></tr><tr><td>广告位与开发者中心</td><td>发布商新建或停用广告位，选择通用或竖版展示，查联调回执。</td><td>slots 保存站点、标识、版式和启用状态。IntegrationDao 和 ConnectStatus 按站点返回进度。</td></tr><tr><td>兴趣档案与诊断</td><td>管理员核对授权关系、类目、请求依据和降级原因。</td><td>DashboardDao 汇总有效行为和最近请求。match_diagnostics 记录证据类型、信号数和未命中原因。</td></tr></tbody></table><div class=\"warn\"><strong>两种关联需要区分</strong><span>登记同一机构的身份只记录归属。双业务经营授权可让符合条件的发布商负责人切换广告主工作区，需要单独核实。两者都不会让消费者自动同意跨站推荐。</span></div>"
+  },
+  {
+    "g": "聚量智投",
+    "title": "站点开关和接口兼容",
+    "intro": "接入方只需要向导和工具包。管理员在迁移旧程序或处理异常时，才需要展开「高级设置 · 接口版本」。",
+    "body": "<table><colgroup><col style=\"width:24%\"><col style=\"width:24%\"><col style=\"width:52%\"></colgroup><thead><tr><th>界面选项</th><th>服务端值</th><th>什么时候用</th></tr></thead><tbody><tr><td>并行接入</td><td><code>DUAL</code></td><td>新旧站点逐步切换，兼容已有调用。每次请求进入一条处理路径。</td></tr><tr><td>统一接口</td><td><code>V3_ONLY</code></td><td>确认新请求已切换到公开 V3 路径后使用。尚在调用 Hub 的内置站应保留兼容能力。</td></tr><tr><td>退回兼容</td><td><code>COMPAT</code></td><td>需要临时回到旧 Hub 或 V2 时使用。会影响依赖 V3 的新合作站。</td></tr><tr><td>暂停服务</td><td><code>PAUSED</code></td><td>停止相应新业务，撤销跨站关系，保留必要的退出与删除处理。重新开启不恢复旧授权。</td></tr></tbody></table><h3>怎样排查接口失败</h3><ol class=\"steps\"><li><strong>先看站点状态</strong><div>检查是否冻结或暂停、业务能力是否开启、凭证是否属于此站和当前环境。发布商还需确认广告位启用。</div></li><li><strong>用追踪号定位</strong><div>保留时间、站点、HTTP 状态和 X-Trace-Id。在接入向导的「排查问题」查询。接入回执可导出，字段有误时按提示修正后重试。</div></li><li><strong>核对能力与身份</strong><div>外部发布商的沙箱密钥不能操作正式广告。拿到商城密钥也不能以发布商身份请求广告位。换钥后检查同一站点、同一环境再启用服务。</div></li></ol><div class=\"tip\"><strong>诊断记录的范围</strong><span>ConnectStatus.load 返回近期联调步骤和经筛选的回执。身份无法确认的请求可能没有站内可查记录。对外报错时只提供追踪号、状态、站点和发生时间，不附密钥、私有回执或原始订单。</span></div>"
+  },
+  {
+    "g": "业务网站",
+    "title": "星选商城",
+    "intro": "从顾客挑选商品到商家创建广告，商城负责商品、库存与本地订单。它把必要的推广信息交给聚量，顾客不需要广告后台账号。",
+    "body": "<table><colgroup><col style=\"width:20%\"><col style=\"width:34%\"><col style=\"width:46%\"></colgroup><thead><tr><th>用户操作</th><th>页面和服务</th><th>实现与对外通信</th></tr></thead><tbody><tr><td>发现商品</td><td>HomeView、ProductServlet.doGet</td><td>商品列表支持分类、关键词、价格区间、现货和排序。ProductDao.search 组合查询，详情和相似商品使用独立查询。</td></tr><tr><td>规格、对比、收藏</td><td>ProductDetailView、CompareModal、FavoriteServlet</td><td>对比组件整理商品参数。FavoriteDao 管理登录顾客的收藏，状态改变后才更新界面。</td></tr><tr><td>购物车和购买</td><td>CartDrawer、QuickBuy、CartServlet</td><td>CartDao 以商品、规格和数量核对库存。simulateCheckout 与 OrderDao.record 保存模拟订单、行项目与回执。</td></tr><tr><td>足迹与偏好</td><td>HistoryView、PrivacyPanel</td><td>Activity.history 保存按日访问、商品当时价格和可用状态。可暂停、删除或清空记录，个性化和跨站权限分别控制。</td></tr><tr><td>商家经营</td><td>MerchantView、ProductServlet</td><td>商家新增、修改和上下架商品。下架会触发停投通知，通知失败可重试。顾客没有商品管理权限。</td></tr><tr><td>推广与回访</td><td>MerchantAdServlet、ProductAdLinkDao、VisitServlet</td><td>商城保留本地推广关联和状态快照，广告投放请求由网关转给聚量。到站通过 HubClient.verifyClick 核对。</td></tr></tbody></table><h3>为什么顾客购物不依赖广告接口</h3><p>商品详情和购物车使用商城自己的连接池。<code>reportBehaviorIfAllowed</code> 在已登录且存在关联时才发送允许的行为。购物操作和行为上报分开处理。有效订单回传通过 outbox 排队，站点之间不共享事务。</p><div class=\"tip\"><strong>演示一个完整往返</strong><span>先看一件耳机，再到媒体站看广告。点开匹配的商品，授权效果统计后进行模拟结算。用商家工作台核对回访，再到聚量查看该请求的结算状态。</span></div>"
+  },
+  {
+    "g": "业务网站",
+    "title": "潮汐资讯",
+    "intro": "读者可以浏览与互动，作者可以投稿，编辑负责审核和撤稿。广告位独立请求，广告服务不可用时仍能阅读正文。",
+    "body": "<table><colgroup><col style=\"width:21%\"><col style=\"width:33%\"><col style=\"width:46%\"></colgroup><thead><tr><th>模块</th><th>实现路径</th><th>数据与权限</th></tr></thead><tbody><tr><td>频道、热点和搜索</td><td>HomeView → ArticleServlet → ArticleDao</td><td>按频道和关键词筛选。featured、hotRanking、related 分别提供推荐位、热榜和相关阅读。</td></tr><tr><td>阅读与互动</td><td>ArticleDetailView、ReadingNav、InteractionDao</td><td>查看详情、记录阅读、点赞、收藏和评论。书签通过 BookmarkServlet 读取，足迹可按隐私设置维护。</td></tr><tr><td>关注主题</td><td>FollowButton → TopicServlet</td><td>频道或标签需存在公开文章。topic_follows 使用本站用户与主题记录关注关系。</td></tr><tr><td>稿件工作区</td><td>ContributeView → EditorialServlet</td><td>作者可保存草稿、提交审核、查看决定或按意见修改重投。EditorialDao 保存内容版本并对渲染文本做转义。</td></tr><tr><td>编辑工作区</td><td>EditorView → EditorialDao.decide</td><td>审核待审稿、退回说明、发布、撤稿和恢复。不能审核自己的投稿。每次决定都会核对当前版本并写入日志。</td></tr></tbody></table><h3>通过审核后，文章才出现在公开列表</h3><div class=\"flow\"><span>草稿</span></div><p>草稿在 news_submissions。发布时写入或更新 news_articles，并关联稿件、作者与审核决定。撤稿修改公开状态，旧编辑入口通过 syncLegacyWithdraw 同步稿件状态，避免后台与前台显示不一致。</p><div class=\"tip\"><strong>广告位如何接入</strong><span>AdSlotCard.vue 和 api/client.ts 调用 window.Eco.request。公共 sdk.js 请求本站 /news/api/ad-requests，Gateway 再把广告位和页面分类传给聚量。广告说明、关闭操作和有效点击分别处理。</span></div>"
+  },
+  {
+    "g": "业务网站",
+    "title": "光年视界的观看与推荐",
+    "intro": "视频推荐独立于广告投放。用户在视频站的点赞、订阅、观看进度都能服务于本站体验，不以开通跨站广告为前提。",
+    "body": "<table><colgroup><col style=\"width:20%\"><col style=\"width:34%\"><col style=\"width:46%\"></colgroup><thead><tr><th>观看场景</th><th>页面和组件</th><th>技术实现</th></tr></thead><tbody><tr><td>发现和检索</td><td>HomeView、FeedView、SearchSuggest</td><td>VideoServlet.doGet 按类别、关键词、视频编号或相关视频查询，VideoDao 读取公开视频。</td></tr><tr><td>播放体验</td><td>WatchView、ReelsShell、字幕和播放偏好</td><td>播放器读取媒体与可用字幕。按进度上报观看信息，支持续播、播放队列、片段标记和睡眠定时。</td></tr><tr><td>个人片库</td><td>HistoryView、WatchLater、PlayQueuePanel</td><td>VideoDao.saveProgress 保存进度，setLater 调整稍后再看。队列、片段标记与部分播放偏好由前端模块管理。</td></tr><tr><td>互动和订阅</td><td>ChannelView、SubscriptionsView、CommentContent</td><td>VideoInteractionDao 处理赞、收藏与评论。VideoDao 管理订阅和隐藏，UpdateDao 处理通知已读状态。</td></tr><tr><td>广告插入</td><td>ReelAdCard、api/client.ts</td><td>请求 REELS_CARD，按广告位版式选择创意。广告卡独立上报展示、可见和点击。</td></tr></tbody></table><h3>相关推荐怎样排序</h3><p><code>Recommendations.rank</code> 先移除已隐藏和当前视频，再计算分数。相近时长的视频放在同组，对观看质量做平滑，降低样本过少的影响。热门度和兴趣都不能绕过公开状态。</p><pre>首页分数 = 45% 类目兴趣 + 25% 质量 + 15% 新鲜度 + 15% 订阅 − 重复惩罚\n相关推荐 = 35% 内容相似 + 30% 兴趣 + 20% 质量 + 10% 新鲜度\n           + 5% 订阅 − 重复惩罚</pre><div class=\"tip\"><strong>检查推荐与广告是否混淆</strong><span>改变视频站的订阅或隐藏选项，观察内容列表。再关闭跨站广告偏好，核对广告说明。前者由视频站排序，后者由聚量决定可用于广告筛选的证据。</span></div>"
+  },
+  {
+    "g": "业务网站",
+    "title": "视频发布、审核和治理",
+    "intro": "创作者和审核员使用同一个视频网站的不同工作区。稿件状态控制公开可见性，媒体文件保存在该站的运行目录。",
+    "body": "<div class=\"flow\"><span>创作草稿</span></div><table><colgroup><col style=\"width:20%\"><col style=\"width:34%\"><col style=\"width:46%\"></colgroup><thead><tr><th>模块</th><th>用户能做什么</th><th>后端怎样处理</th></tr></thead><tbody><tr><td>创作工作室</td><td>保存和删除草稿，设置标题、标签、分类、封面与字幕。</td><td>StudioView 调用 studioApi.ts。StudioOps 管理草稿，StudioServlet.upload 接收 multipart 文件和表单。</td></tr><tr><td>上传校验</td><td>提交 MP4，检查格式错误提示，修正后重新上传。</td><td>MediaCheck 解析容器、视频轨和时长。上限 200 MiB、15 分钟，要求 H.264 视频轨，并检查音频和封面格式。</td></tr><tr><td>审核中心</td><td>审核员逐条或批量处理，写退回理由。作者可撤回待审内容。</td><td>StudioServlet.decide 结合角色、归属和原状态更新 submissions。作者不能批准自己的投稿，StudioOps 记录处理日志。</td></tr><tr><td>举报与申诉</td><td>观众举报内容，作者对处理决定申诉，审核员核查并作出决定。</td><td>StudioOps.submitReport、handleReport、createAppeal 和 resolveAppeal 处理不同任务。审核日志可回看。</td></tr><tr><td>数据与分发</td><td>查看创作数据、审核摘要，按权限播放媒体。</td><td>StudioAnalyticsDao 统计内容和审核数据。StudioServlet.stream 按可见范围读取文件，字幕走单独路径。</td></tr></tbody></table><h3>部署时要保留哪些数据</h3><p>工作室上传的文件在 Tomcat 实例的 creator-media 下，数据库保存元数据、发布状态、互动和进度。迁移时需要将数据库与媒体文件配套备份。全新安装只提供随包内容。</p><div class=\"warn\"><strong>适用规模</strong><span>当前实现直接校验和提供媒体文件。没有接入云转码队列、分布式对象存储或多码率 CDN。大规模上线前需另行规划转码、存储、内容审核和带宽。</span></div>"
+  },
+  {
+    "g": "数据通信",
+    "title": "一次请求的完整往返",
+    "kind": "sequence",
+    "intro": "纵向从上往下读。下图选择了能够核实关联的场景，未授权时商城不应把个人行为交给投放平台。"
+  },
+  {
+    "g": "数据通信",
+    "title": "怎样确认授权和关联范围",
+    "intro": "站点负责人不需要互相认识。聚量按站点、用途和授权证明做判断。只掌握相同 IP 或相似昵称，不能认定两个访问者是同一个人。",
+    "body": "<table><colgroup><col style=\"width:21%\"><col style=\"width:43%\"><col style=\"width:36%\"></colgroup><thead><tr><th>可用依据</th><th>怎样取得</th><th>什么时候失效</th></tr></thead><tbody><tr><td>已登录账号</td><td>消费者发起确认。Grants.change 创建短期身份票据，双方确认后写入 pair_grants。各站只提供本站生成的随机引用。</td><td>身份申请票据约 2 分钟。生效关系最多 30 天，撤回或关闭相关权限后停止使用。</td></tr><tr><td>已同意的访客</td><td>商城选择允许接收的站点，媒体另行征得同意。BrowserMatches.consent 创建记录，Bridge 核对精确来源和浏览器凭据。</td><td>访客授权最多 14 天。短票 60 秒有效，按用途使用。浏览器阻止或分区存储可能令两端无法关联。</td></tr><tr><td>媒体本站兴趣</td><td>内置媒体用户可允许本站从近期足迹提取类别。Gateway 删除浏览器自报值，按设置重新计算。</td><td>关闭后不再发送该兴趣。外部接入器默认只传页面分类，不传访客身份。</td></tr><tr><td>没有关联证据</td><td>有匹配主题就优先参考页面类别，否则按普通计划筛选。</td><td>不把推断当作跨站证据。没有可用广告时返回 204。</td></tr></tbody></table><h3>浏览器和投放平台怎么协作</h3><p><code>common/privacy.ts</code> 先调用本站 <code>local/browser</code> 请求挑战，再向聚量桥接端点发 probe 和 prove。桥接端检查来源、时效与用途。通过后只返回短票。公开一行代码的普通广告路径不需要这个流程。</p><p>账号授权确认窗口通过 postMessage 交换短票，并核对消息来源和窗口。用户可以撤回单项、撤回全部、清除兴趣或删除指定足迹。效果统计有单独的开关和回执。</p><div class=\"warn\"><strong>断网时先停止使用</strong><span>PrivacyQueue 记录尚未送达的撤回或删除操作。本站遇到待处理任务时先限制后续共享。中心在收到撤回前无法知道离线站点刚刚发生的选择。</span></div>"
+  },
+  {
+    "g": "数据通信",
+    "title": "商城的一次浏览怎样变成候选证据",
+    "intro": "例子中的耳机编号为 2，类目为 audio。假设商城账号和资讯账号已在用户确认后关联。下面的编号和字段用于讲解，没有真实顾客信息。",
+    "body": "<h3>浏览器发给商城</h3><pre>POST /mall/api/behaviors\n{\n  \"productId\": 2, \"category\": \"audio\", \"type\": \"VIEW\",\n  \"eventId\": \"本次动作生成的唯一编号\"\n}</pre><ol class=\"steps\"><li><strong>读取商品并检查本地状态</strong><div>ProductDetailView.vue 的 triggerViewBehavior 调用 stores/session.ts 的 reportBehaviorIfAllowed。登录且存在关联时，api.sendBehavior 才发送上述数据。</div></li><li><strong>由商城补充可信字段</strong><div>Gateway.route 从 products 重新读取在售状态和真实类目。SignalClock.enrich 补动作时间和来源回执。用户引用来自本站保存的随机标识，网页不能自行指定别人的身份。</div></li><li><strong>服务器之间发送 JSON</strong><div>HubClient.post 向 A 机 /ads/api/hub/behaviors 发送请求，携带本站 X-Site 与 X-Key。Platform.service 转入 V3.legacy。第三方商城改用 /ads/api/v3/behaviors，经 V3.process 进入相同业务层。</div></li><li><strong>核对关系和行为</strong><div>Delivery.process 调用 Grants.report 或 BrowserMatches.report。SignalEvidence 校验站点、产品、时刻和重复动作。无授权、异常或冲突时不把事件加入可用兴趣。</div></li><li><strong>返回回执</strong><div>响应包含 accepted、phase 等结果。内置商城可由 SignalClock.prove 再核对源站动作。响应经 Gateway 返回。重复的来源证据不会重复得分。</div></li></ol><div class=\"tip\"><strong>兴趣计算采用什么规则</strong><span>普通浏览权重 1，收藏或加购权重 3。相同授权范围内同商品同类高频动作会去重。回执相符说明源站记录可相互印证，无法单独证明操作者一定是真人。</span></div>"
+  },
+  {
+    "g": "数据通信",
+    "title": "资讯页怎样挑出一条广告",
+    "intro": "聚量先判断哪些计划有投放资格，再依据允许使用的证据、页面类别与频次选出一条。发布商只收到展示需要的结果。",
+    "body": "<div class=\"flow\"><span>资讯广告组件</span></div><h3>请求是怎么发出的</h3><p>资讯端 <code>requestEcoAdWithTimeout</code> 调用 <code>window.Eco.request</code>。页面可传 NEWS_FEED 或 NEWS_BOTTOM 等广告位与 category。新闻站后端确认站点角色、用户许可和广告位，再调用聚量。视频站同样使用 sdk.js，信息流示例位为 REELS_CARD。</p><table><colgroup><col style=\"width:22%\"><col style=\"width:38%\"><col style=\"width:40%\"></colgroup><thead><tr><th>优先级</th><th>命中条件</th><th>例子</th></tr></thead><tbody><tr><td>4 · 同商品</td><td>来源商城和商品编号均一致，且策略允许。</td><td>来自商城 A 的商品 2 不能命中商城 B 的同号商品。</td></tr><tr><td>3 · 同商城同类目</td><td>同一广告主存在有效的授权类目行为。</td><td>浏览过耳机，可优先显示该商城其他音频商品。</td></tr><tr><td>2 · 本站兴趣</td><td>媒体按允许的本站历史提供标准类别。</td><td>用户允许使用本站音频主题兴趣。</td></tr><tr><td>1 · 页面主题</td><td>当前文章或视频的内容类别匹配。</td><td>无跨站许可时仍可给摄影文章配摄影广告。</td></tr><tr><td>0 · 普通投放</td><td>没有更高等级命中，普通计划可用。</td><td>无可投计划则 NO_FILL，响应 204。</td></tr></tbody></table><p><code>DeliveryDao.candidate</code> 检查审核、素材快照、日期、在售状态、定向媒体、预算和余额。可识别频次的同站同计划按当天有效可见事件计数，达到 3 次后停止该计划的当日匹配。RETARGET 需达到第 3 级，BROAD 不采用跨站商品或类目信号。</p><div class=\"tip\"><strong>同级如何选择</strong><span>有效兴趣按最近 14 天统计，权重每 24 小时折半。排序再考虑指定媒体、已见次数与计划编号。DeliveryDao.snapshot 固化付款方、收款方、分成比例、版本、单价与落地目标摘要。</span></div>"
+  },
+  {
+    "g": "数据通信",
+    "title": "怎样确认展示、点击和分账",
+    "intro": "把广告发给浏览器只代表选中了候选。浏览器需分别上报展示、可见和点击，平台才有相应证据。",
+    "body": "<table><colgroup><col style=\"width:21%\"><col style=\"width:38%\"><col style=\"width:41%\"></colgroup><thead><tr><th>阶段</th><th>浏览器或接入器</th><th>聚量处理</th></tr></thead><tbody><tr><td>DISPLAY</td><td>广告完成渲染后确认。外部组件等待素材图片加载，不把取到 JSON 当成展示。</td><td>SettlementService.record 核对请求凭证、广告位、有效时间和重复事件。展示本身不扣费。</td></tr><tr><td>VIEWABLE</td><td>页面在前台，可见比例至少一半并连续达到 1 秒后上报。</td><td>确认有 DISPLAY 且间隔达到要求。按可见曝光计费的计划在此计算成本。</td></tr><tr><td>CLICK</td><td>用户主动打开详情。外部样站先确认点击，再进入目标地址。</td><td>点击计费计划在此核账。关闭广告、查看说明不等于点击商品。</td></tr><tr><td>入账或待核</td><td>媒体后端收到 accepted、duplicate、held、charged。示例只把前三项传给网页。</td><td>存在异常就先挂起，否则在事务中更新余额、消耗、发布商收入与 ledger。</td></tr></tbody></table><h3>一笔 0.30 元的模拟点击</h3><p>假设每次点击 0.30 元、发布商分成 70%。数据库以微元保存金额。广告主支出 300,000 微元，发布商收入 210,000 微元，平台差额 90,000 微元。千次可见曝光报价则先除以 1,000，得到单次成本。</p><pre>单次支出 = 发布商分成 + 平台差额\n300,000 = 210,000 + 90,000  （微元）</pre><div class=\"tip\"><strong>如何避免重试重复扣款</strong><span>请求回执绑定原广告位和站点。服务端对请求与计划加行锁，再查已有事件、日累计、余额和分成快照。只在满足条件时入账。页面显示了广告并不保证最终有一笔账。</span></div>"
+  },
+  {
+    "g": "数据通信",
+    "title": "到站、订单和外部报表",
+    "intro": "一次点击可以没有到站，一次到站也可以没有订单。每一项结果都有独立的证据与时间窗口。",
+    "body": "<table><colgroup><col style=\"width:22%\"><col style=\"width:37%\"><col style=\"width:41%\"></colgroup><thead><tr><th>结果</th><th>何时成立</th><th>负责模块</th></tr></thead><tbody><tr><td>已核验到站</td><td>具备对应授权。核对来源、商品、点击和回执，广告请求创建后 15 分钟内收到。</td><td>内置商城经 VisitServlet 和 HubClient.verifyClick。外部商城走 arrivals，汇入 AttributionDao.verify。</td></tr><tr><td>待核到站</td><td>点击在复核中，首次有效到站凭证先保留，暂不统计。</td><td>arrival_holds 保留首次收件时间。放行时 resolve 重查期限、授权、凭证及机构的授权版本。</td></tr><tr><td>商城模拟结算</td><td>有效到站后 7 天内，权限仍有效且用户同意回传。</td><td>OrderDao.record 生成模拟订单，按商品关联可用请求，借助 outbox 上报。</td></tr><tr><td>合作方订单声明</td><td>获准商城后端提交订单回执、整数分金额、商品和对应点击。</td><td>Commerce.process 与 AttributionDao.complete 检查重复归因。订单凭据用随机编号，不交原始订单号。</td></tr><tr><td>按日汇总报表</td><td>店主另行申请，提供方按授权计划和日期上报订单总量。</td><td>Measurement.ingest 用独立 X-Report-Key 核对计划和来源，不反推某位访客的购买。</td></tr></tbody></table><h3>第 20 分钟放行还能不能补记</h3><p>若第 8 分钟已经收到合格凭证，复核员到第 20 分钟才放行，系统会重查首次时间和当前授权，通过才记到站。第 20 分钟第一次提交，或旧授权撤回后重新授权，不能使用原证据补造有效到站。</p><div class=\"warn\"><strong>三类金额不能混合</strong><span>广告账本、商城模拟订单、外站报表分别展示。平台只能说明收到和验证了哪些记录，不能把外站声明描述为已经核实的真实付款。</span></div>"
+  },
+  {
+    "g": "核对与运维",
+    "title": "报表、对账与异常复核",
+    "intro": "日常经营先看趋势，发现问题时再查请求。报表按登录角色过滤。演示示例数据与真实请求产生的模拟账本应分开查看。",
+    "body": "<table><colgroup><col style=\"width:21%\"><col style=\"width:38%\"><col style=\"width:41%\"></colgroup><thead><tr><th>页面</th><th>能核对什么</th><th>实现路径</th></tr></thead><tbody><tr><td>数据报表</td><td>按日期、站点、广告位、计划比较请求、有效曝光和点击，筛选或导出。</td><td>DashboardDao.load 联合请求、事件与流水。App.vue 分组并展示趋势和维度差异。</td></tr><tr><td>结算明细</td><td>按请求编号追溯展示、计费、待核和到站。广告主看支出，发布商看分成，管理员核对差额。</td><td>Reconciliation.load 用当前工作区约束查询。Reconciliation.vue 逐页取数并导出对应角色的 CSV。</td></tr><tr><td>转化追踪</td><td>区分商城模拟结果、合作方声明和外部链接汇总。</td><td>Measurement.load 按计划核对授权。外部按日报表显示未授权、尚未回传、明确零成交或已回传。</td></tr><tr><td>流量复核</td><td>对单笔异常提交说明、接收补件请求、查看结果和未读通知。</td><td>TrafficReviews.load 按机构脱敏。对方说明只显示已提交，发布商看不到商城到站凭据。</td></tr><tr><td>开发者中心</td><td>根据失败时刻、操作和追踪号查回执，记录处理进展。</td><td>IntegrationDao 查询联调记录，Operations.change 记录故障处理中、已处理或重开。</td></tr></tbody></table><h3>两名复核员同时放行会怎样</h3><p><code>POST /ads/api/console/traffic</code> 携带案件编号、动作、理由和 revision。服务端锁定案件和请求，核对最新版本。已处理的旧版本请求不能再次通过。放行还会核对原计划、落地页、分成快照、余额、预算和当前权限。</p><div class=\"tip\"><strong>对账建议</strong><span>先看 requestId，再查 ledgerId。接口追踪号 X-Trace-Id 用来找某次调用，不能直接当作付款凭证。无订单回传和明确零成交在导出的表格中分开表示。</span></div>"
+  },
+  {
+    "g": "核对与运维",
+    "title": "规则校准、审计和留存",
+    "intro": "规则校准位于管理员「流量复核」下，默认收起。普通站点无需调整规则即可接入。",
+    "body": "<h3>怎样评估阈值改动</h3><ol class=\"steps\"><li><strong>选择一个广告位</strong><div>默认按同一站点、同一计划在 10 秒内的计费事件统计。超过 6 次点击或 60 次可见计费时，超出部分进入复核。广告位可单独调整对应阈值。</div></li><li><strong>保存观察并回放</strong><div>BillingRules 对比原阈值与候选值，默认回放 16 个合成样本。管理员明确确认后，才附加同站点、广告位及媒体类型的近期脱敏样本，最多 200 条。</div></li><li><strong>理解差异</strong><div>检查哪些记录由通过变成待核，正常样本是否误拦、已判无效的样本是否漏拦。未有人工结论的历史样本不参与误判统计。回放不创建广告请求或账单。</div></li><li><strong>决定是否启用</strong><div>填写变更理由并明确确认。观察和启用分开。可放弃观察，或从历史记录恢复已启用的阈值，回退产生新版本，已有账本不变。</div></li></ol><h3>主要数据保存多久</h3><table><colgroup><col style=\"width:25%\"><col style=\"width:75%\"></colgroup><thead><tr><th>记录</th><th>清理依据</th></tr></thead><tbody><tr><td>兴趣和授权</td><td>行为计分窗口 14 天，授权与短票各自有到期时间。撤回后不能继续利用旧关系匹配。</td></tr><tr><td>到站与联调</td><td>待核到站记录 7 天，沙箱回执 1 天，接入日志和计费回放样本 30 天。</td></tr><tr><td>授权与账务</td><td>授权操作日志保留 90 天。财务流水与争议记录独立管理，不能把清空浏览足迹解释为删除账单。</td></tr></tbody></table><p><code>PrivacyRetention.purge</code> 定期分批清理。过期数据可能在下一批才从物理表删除。匹配和授权查询仍会检查有效期。管理员可在站点详情查看近期授权状态和清理记录。</p>"
+  },
+  {
+    "g": "技术索引",
+    "title": "对外接口与内部通信",
+    "intro": "应用发布版为 V4.0，开放接口沿用 v3 路径。合作方不需要把接口路径改成 v4。系统内不同入口共享核心校验和业务逻辑。",
+    "body": "<pre>GET  /ads/api/v3/adpulse-api.json\nPOST /ads/api/v3/&lt;操作名&gt;\nContent-Type: application/json    X-Site: &lt;站点代号&gt;    X-Key: &lt;后端凭证&gt;</pre><table><colgroup><col style=\"width:20%\"><col style=\"width:33%\"><col style=\"width:47%\"></colgroup><thead><tr><th>谁调用</th><th>操作名</th><th>传递的数据与返回结果</th></tr></thead><tbody><tr><td>双方后端</td><td><code>check</code></td><td>环境、站点凭证。媒体另传广告位，商城不传。返回联调结果。</td></tr><tr><td>商城目录</td><td><code>products</code>、<code>category-mappings</code>、<code>catalog</code>、<code>offline</code></td><td>商品、类目、链接、版本。返回商品快照、目录或下架处理结果。</td></tr><tr><td>商城投放</td><td><code>campaigns</code>、<code>list</code></td><td>计划请求号、商品、素材和预算。返回计划编号或已授权的计划列表。</td></tr><tr><td>授权与删除</td><td><code>identity</code>、<code>consents</code>、<code>erase</code></td><td>本站随机引用、授权动作、用途与范围。返回状态、短票或清理结果。</td></tr><tr><td>来源证据</td><td><code>behaviors</code>、<code>signal-proof</code></td><td>动作编号、商品、行为、时间与回执。返回接收、重复、待核或核对结果。</td></tr><tr><td>媒体后端</td><td><code>ad-requests</code>、<code>ad-events</code></td><td>请求带广告位、唯一编号和允许的上下文。事件带凭证、类型和事件编号。</td></tr><tr><td>商城效果</td><td><code>measurement</code>、<code>arrivals</code>、<code>orders</code></td><td>点击回执、来源、商品和效果许可。返回授权、到站或声明结果。</td></tr></tbody></table><p>以上 17 个操作由 SiteContract 定义。公开资料包内的「接口速查.html」可筛选角色、查字段并离线检查 JSON 示例。环境由 environment 指定。外部按日汇总另有 <code>POST /ads/api/v3/provider-report</code> 与独立报表凭证，不属于一般站点密钥的权限。</p><div class=\"tip\"><strong>看懂日志里的不同路径</strong><span>/api/console 是工作台。内置业务站通过 /api/hub 转发，旧 V2 由 PartnerResources.route 适配。新对接使用 /api/v3。桥接预览和访客验证由 /ads/bridge 单独处理。</span></div>"
+  },
+  {
+    "g": "技术索引",
+    "title": "给开发者的最小通信示例",
+    "intro": "下面采用自写后端直连接口的形式。正文展示字段关系，示例域名、标识和凭证占位值须换成真实配置。完整样例见公开工具包。",
+    "body": "<h3>商城服务端同步一个商品</h3><pre>POST /ads/api/v3/products\n{\n  \"environment\": \"live\", \"sku\": \"EAR-01\", \"revision\": 1,\n  \"title\": \"轻量耳机\", \"category\": \"audio\", \"available\": true,\n  \"landing\": \"https://shop.example.org/products/101\"\n}</pre><p>通过检查后返回商品信息，客户端可读取 <code>item.revision</code>。商品状态发生变化，递增版本并重新提交。每个站点使用自己的凭证，不能用媒体密钥维护商城。</p><h3>媒体服务端请求广告并处理回传</h3><pre>POST /ads/api/v3/ad-requests\n{\n  \"environment\": \"live\", \"slot\": \"MYBLOG_FEED\",\n  \"requestId\": \"req-2026-001\", \"context\": {\"category\": \"audio\"}\n}\n\nPOST /ads/api/v3/ad-events\n{\n  \"environment\": \"live\", \"slot\": \"MYBLOG_FEED\", \"type\": \"DISPLAY\",\n  \"eventToken\": \"&lt;上次响应中的事件凭证&gt;\", \"eventId\": \"display-001\"\n}</pre><p>200 响应中会有 requestId、creative、advertiser、reason、clickUrl、eventToken 和 expiresAt。临时凭证保存在接入器服务端。VIEWABLE 和 CLICK 各有不同的 eventId，同一事件网络重试要复用原编号。</p><div class=\"warn\"><strong>环境和保密</strong><span>应用现场的配置文件只填后端。不要把密钥写进网页代码、浏览器存储、截图或公开仓库。新接口的沙箱用于联调，正式通道在本项目中仍使用模拟资金。</span></div>"
+  },
+  {
+    "g": "部署与验收",
+    "title": "Windows Server 双机部署",
+    "intro": "用自己的 Windows 电脑一次生成两份私有包。把每个包传到对应的服务器，先装 A，再装 B。两台服务器之间不用互传凭证或证书。",
+    "body": "<table><colgroup><col style=\"width:22%\"><col style=\"width:40%\"><col style=\"width:38%\"></colgroup><thead><tr><th>专用包</th><th>运行站点</th><th>默认 HTTPS 入口</th></tr></thead><tbody><tr><td>A.zip</td><td>聚量智投</td><td>18443　<code>/ads/</code></td></tr><tr><td rowspan=\"3\">B.zip</td><td>星选商城</td><td>18444　<code>/mall/</code></td></tr><tr><td>潮汐资讯</td><td>18445　<code>/news/</code></td></tr><tr><td>光年视界</td><td>18446　<code>/reels/</code></td></tr></tbody></table><ol class=\"steps\"><li><strong>先限制访问来源，备份旧站</strong><div>本版含固定演示密码。云防火墙和 Windows 入站规则仅允许获准设备和必要的站点服务器。确保 B 能访问聚量、A 能访问商城。为两机各选空目录和可用端口。</div></li><li><strong>在个人电脑上填写一次地址</strong><div>完整解压交付包，在 Windows部署 目录双击 00_生成双机部署包.cmd。输入两台服务器的 IPv4 和四个端口。生成器使用 Windows PowerShell 5.1 和 .NET Framework 4.7.2 以上版本，可离线生成。</div></li><li><strong>每台只接收自己的包</strong><div>将 A.zip 安全复制到 A 机，解压后双击最外层的 00_一键部署.cmd。等聚量启动后，在 B 机对同批的 B.zip 进行同样操作，一次部署三个业务站。安装时按需下载依赖。</div></li><li><strong>检查数据与运行状态</strong><div>两机各运行 02_检查状态.cmd，再用广告主账号检查新建计划的商品选择和缩略图。在原目录重复运行 00 保留已有配置和数据。新装不会自动迁移旧数据。</div></li></ol><div class=\"warn\"><strong>私有包保密</strong><span>每次生成都会更换密钥和证书。同批使用、妥善备份，勿混用、公开上传或发给合作方。使用域名、自备证书或分开部署业务站时，参照「部署前先读.txt」中的独立四包方式。</span></div>"
+  },
+  {
+    "g": "部署与验收",
+    "title": "谁需要信任哪张证书",
+    "intro": "双机包预置了内置站点之间所需的公钥证书。不同设备、第三方商城和外部媒体仍需逐一确认各自的 HTTPS 信任。",
+    "body": "<table><colgroup><col style=\"width:22%\"><col style=\"width:42%\"><col style=\"width:36%\"></colgroup><thead><tr><th>访问方向</th><th>怎样设置</th><th>怎样验证</th></tr></thead><tbody><tr><td>B 机三站 → A 机</td><td>B.zip 为三站分别预置密钥、目标地址和聚量公钥证书，无需手动传递 join 文件。</td><td>在 B 机运行 02_检查状态.cmd，核对三站认证和数据库状态。</td></tr><tr><td>A 机 → 内置商城</td><td>A.zip 已配好对应的商城公钥证书，商城的私钥只进入 B.zip。</td><td>等 B 机部署完成后，用广告主新建计划。商品列表应能正常读取，同时检查缩略图。</td></tr><tr><td>A 机 → 外部商城</td><td>从入驻审核发起核验。默认按受信任证书链校验。自签演示选择该申请的单站证书。</td><td>证书 SAN 和有效期、来源、验证文件、商品直达页均要通过。后台不接受全局跳过校验。</td></tr><tr><td>合作服务器 → A 机</td><td>配置 ECO_API 与本站凭证。私有测试环境按接入工具说明提供已核实的可信证书。</td><td>先 check 沙箱，再查 live。聚量域名或 IP 与证书标识应一致。</td></tr><tr><td>浏览器 → 各网站</td><td>浏览器信任由每台测试设备管理。站点间公钥文件不会改变访问者电脑的设置。</td><td>从获准的外部设备分别看四站页面、图片、脚本和状态页。</td></tr></tbody></table><h3>换地址或证书到期时</h3><p>默认自签测试证书有效期为 180 天。换 IP、端口或证书时，先备份站点和数据库，再生成同一批次的双机包，在新空目录安装。请勿把新包覆盖到原目录，旧账号和数据需另行迁移。</p><div class=\"tip\"><strong>后台地址的作用</strong><span>管理员「站点地址」由 SiteAddressDao.save 保存四站公开入口，影响跳转和地址生成。修改此处不会更换服务器监听端口、重签证书或调整防火墙。</span></div>"
+  },
+  {
+    "g": "部署与验收",
+    "title": "演示顺序和故障定位",
+    "intro": "建议先演示各站能独立工作，再演示普通投放，最后演示用户明确授权后的推荐和效果核对。这样能快速判断问题发生在哪一层。",
+    "body": "<table><colgroup><col style=\"width:23%\"><col style=\"width:29%\"><col style=\"width:48%\"></colgroup><thead><tr><th>现象</th><th>先看哪里</th><th>下一步</th></tr></thead><tbody><tr><td>状态正常，外部打不开</td><td>云端规则、Windows 防火墙、浏览器证书</td><td>从获准的另一台设备访问实际 HTTPS 地址。核对 IP、端口、站点路径和证书指纹。</td></tr><tr><td>能打开却登不进</td><td>各站 private/login.txt</td><td>确认站点与角色。服务器登录页不预填演示账号。旧站与新站同 IP 时使用不同浏览器配置。</td></tr><tr><td>外部商城核验失败</td><td>审核详情的失败原因</td><td>验证文件是否过期，是否提供直接可读的 HTTPS 页面，域名解析、端口和 SAN 是否一致。不能用 localhost 或私网地址作为第三方公网商城。</td></tr><tr><td>预览没显示</td><td>登记来源、广告位、脚本与浏览器网络面板</td><td>路径要与登记源一致。先确认展示，再查测试点击。正式接入还需同源 /adpulse 和对应环境密钥。</td></tr><tr><td>正式接口失败</td><td>响应状态和 X-Trace-Id</td><td>400 查字段，403 查权限和环境，409 查版本或重复冲突，429 降低频率。204 是本次无填充。</td></tr><tr><td>数据没有对上</td><td>请求编号、计费模式、时间和待核状态</td><td>一次展示未必满足可见条件。没有效果授权时无有效转化。普通点击和订单金额不能相加。</td></tr></tbody></table><h3>常用入口</h3><p>各站路径追加 <code>status.html</code> 查看状态，追加 <code>health</code> 查看健康结果。启动用 01，检查用 02，停止用 03。重新开机先启动聚量，再启动业务站。排查安装失败时查看 private 下的 setup.log、mysql.log 和 tomcat.log。</p><div class=\"tip\"><strong>演示角色</strong><span>聚量 admin / advertiser / news / reels，商城 merchant，资讯 editor，视频 reviewer。另有各站普通用户。演示凭证仅供受控网络内部使用，不随合作方工具包发送。</span></div>"
+  },
+  {
+    "g": "部署与验收",
+    "title": "本次验收和交接边界",
+    "intro": "下表保留四站应用与四个独立安装包的本地验证结果。双机包的自动配套与连接检查另见双机部署验收记录。",
+    "body": "<table><colgroup><col style=\"width:23%\"><col style=\"width:26%\"><col style=\"width:51%\"></colgroup><thead><tr><th>验收范围</th><th>结果</th><th>验证内容</th></tr></thead><tbody><tr><td>四站回归</td><td>@@full@@</td><td>登录与权限、商城和内容、足迹、跨站授权、审核、结算、页面交互及并发。</td></tr><tr><td>V4 专项</td><td>@@special@@</td><td>统一契约、商城入驻、发布商样站、隐私、真实性、迁移、对账、到站补判与规则回放。</td></tr><tr><td>独立 HTTPS</td><td>@@lab@@</td><td>在本机不同进程、端口和数据库运行四站，核对广告与撤回链路。</td></tr><tr><td>工具与恢复</td><td>@@unit@@</td><td>Node 和 Python 工具测试、模拟 HTTPS 证书检查及四个数据库的独立恢复。</td></tr><tr><td>Windows 独立包</td><td>@@windows@@</td><td>本地全新目录安装、状态检查、登录、工具包、页面与链接、重启及重复执行。</td></tr></tbody></table><p>@@perf@@</p><h3>建议给两位合作同学的任务</h3><ol class=\"steps\"><li><strong>一位提供独立媒体</strong><div>只发发布商指南。由对方准备自己的站点，完成核验、预览、沙箱和一次正式展示，再用后台核对站点收入或待核状态。</div></li><li><strong>另一位提供独立商城</strong><div>只发商城指南。由对方完成申请、录入一件商品、首条计划、授权撤回和一次对账。记录哪些步骤需要额外解释。</div></li></ol><div class=\"warn\"><strong>实测范围</strong><span>已用独立样站和隔离数据验证技术流程。公网审批回执在测试库中模拟，证书与网页响应另用本机 HTTPS 实测。表内四个独立包使用本地缓存安装。云端部署、外部人员试用和真实支付不在本表范围内。</span></div><p>验收索引　@@ids@@</p>"
+  }
+]

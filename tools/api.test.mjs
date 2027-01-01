@@ -64,6 +64,8 @@ test('Consent, interest switch, two placements, event idempotency',async()=>{
  const rAd=await r.request('ad-requests',{slot:'REELS_CARD'})
  assert.equal(nAd.category,'audio');assert.equal(rAd.category,'audio')
  await r.request('ad-events',{token:nAd.token,type:'CLICK'},403)
+ await n.request('ad-events',{token:nAd.token,type:'CLICK'},400)
+ await n.request('ad-events',{token:nAd.token,type:'DISPLAY'})
  const d=await Promise.all(Array.from({length:10},()=>n.request('ad-events',{token:nAd.token,type:'CLICK'})))
  assert.equal(d.filter(x=>x.charged).length,1)
  await m.request('behaviors',{type:'FAVORITE',productId:3,category:'camera',eventId:randomUUID()})

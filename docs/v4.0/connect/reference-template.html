@@ -1,0 +1,144 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>站点接口速查 · 聚量智投</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:#142e4a;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}header{background:#122e4c;color:#fff}header div,main{width:min(100% - 32px,1130px);margin:auto}header div{display:flex;align-items:center;gap:16px;padding:14px 0}header span{color:#88ead8;font-size:14px}header a{color:white;text-decoration:none;margin-left:auto}main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:20px;align-items:start;margin:24px auto}h1{font-size:23px;line-height:1.4;margin:0 0 11px}h2{font-size:18px;margin:22px 0 8px}p{margin:4px 0;color:#445f7c}aside,article{padding:22px;background:white;border:1px solid #d9e3f0;border-radius:15px;min-width:0}aside{position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column;padding:15px}input,button,select,textarea{border:1px solid #bccbe0;border-radius:8px;padding:9px;font:inherit;color:inherit;background:#fff}button,select,summary{cursor:pointer}select,input{width:100%;min-width:0;margin:0 0 8px}button{font-weight:600}button:hover{border-color:#285dd1}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #4e89db;outline-offset:2px}nav{overflow-y:auto}nav button{display:block;width:100%;text-align:left;border:0;font-size:14px;font-weight:540;padding:8px 12px;margin:2px 0;line-height:1.5}nav button:hover{background:#f0f5ff}nav button[aria-current=true]{background:#e7eeff;color:#144acd;font-weight:700}nav small{display:block;font:13px/1.45 Consolas,monospace}#count{color:#49657d;font-size:13px;padding:2px 5px 7px}pre,code,textarea{overflow-wrap:anywhere;white-space:pre-wrap;font:14px/1.55 Consolas,monospace}pre{color:#edf5ff;background:#122e4c;border-radius:10px;padding:13px 16px;margin:9px 0}#requirements{border-left:4px solid #187964;border-radius:0 8px 8px 0;background:#eaf8f4;color:#105f52;margin:16px 0 8px;padding:13px}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}th,td{padding:8px 9px;border-bottom:1px solid #e0e8f2;text-align:left;overflow-wrap:anywhere}th{background:#edf3fd}th:first-child{width:30%}th:nth-child(2){width:25%}td:first-child{font-family:Consolas,monospace;color:#194bb8}td small{font:12px/1.4 system-ui;color:#157061;display:block}textarea{width:100%;margin-top:10px;min-height:220px;padding:14px;resize:vertical}#verify{background:#2254d4;color:#fff;border-color:#2254d4;margin-right:6px}#result{white-space:pre-line;margin:8px 0;color:#08644f;overflow-wrap:anywhere}#result.bad{color:#a83615}summary{color:#2851a6;font-weight:600}details{margin:17px 0 0}#meta{color:#086456;font-weight:600}#missing{padding:8px}
+@media(max-width:760px){header span{display:none}main{display:block;margin:12px auto;width:calc(100% - 22px)}aside{position:static;margin:0 0 11px}nav{max-height:145px}article{padding:14px}th,td{padding:7px 5px;font-size:13px}h1{font-size:21px}textarea{font-size:15px}}
+</style></head>
+<body><header><div><b>聚量智投　/　接口速查</b><span>V4.0　离线工具</span><a href="./开始接入.html">返回指南 ↑</a></div></header>
+<main><aside><select id="filter" aria-label="筛选站点角色"><option value="all">全部接口</option><option value="publisher">媒体网站</option><option value="commerce">独立商城</option></select>
+<input type="search" id="q" aria-label="搜索接口或字段" placeholder="搜索接口、用途或字段">
+<output id="count" aria-live="polite"></output><nav aria-label="选择接口"></nav></aside>
+<article id="box">
+<div id="meta"></div><h1 id="title"></h1><pre id="path"></pre>
+<p>后端通过 HTTPS 提交 JSON。请求头包含 Content-Type 为 application/json、X-Site 站点代号和 X-Key 对应环境的密钥。请把密钥保留在服务端。</p>
+<div id="requirements"></div>
+<p><b>怎样看结果　</b><span id="out"></span></p>
+<h2>请求字段</h2><p>标记「必填」的是统一格式中的必填项，还需满足上方业务条件。请勿自增字段或附带联系方式。</p>
+<table><thead><tr><th>字段名</th><th>类型</th><th>限制</th></tr></thead><tbody></tbody></table>
+<h2>用示例试一下</h2>
+<p>只用虚构数据。可修改示例并离线检查常见字段错误。检查不会发出请求，也不会保存输入。切换接口会重新载入示例。</p>
+<textarea id="data" aria-label="请求示例" spellcheck="false" autocomplete="off" maxlength="64000"></textarea>
+<button id="verify">检查字段</button><button id="reset">还原示例</button>
+<div id="result" role="status"></div>
+<details><summary>哪些要等实际联调才能确认？</summary><p>结构检查依据随包的 OpenAPI 规范，使用浏览器 JSON 解析，不能发现重复键。仅校验字段、类型和已声明的取值范围。示例中的时间、站点、商品编号和凭证都是占位值。用户授权、时间窗口、来源证据、启用权限、重复事件和计费结果以服务端为准。</p><p>200 表示已处理，请结合回执判断结果。400 请检查字段或业务条件，403 请检查密钥、权限和环境，409 请检查编号、版本与并发。排查时使用响应头 X-Trace-Id、时间与状态码，勿转发请求正文或凭证。</p></details>
+</article><div id="missing" hidden>没有符合条件的接口，试试其他字段或换个角色。</div></main>
+<script type="application/json" id="spec">@@spec@@</script>
+<script>
+'use strict'
+const info={
+ 'check':['all','沙箱 / 正式','先用对应环境的密钥检查连接。媒体站需传 slot，商城不要传 slot。换钥后请重新检查。','查看 ok、site 等字段。通过沙箱检查不会解锁正式投放。'],
+ 'ad-requests':['publisher','沙箱 / 正式','先检查指定广告位。普通广告只需环境、广告位和唯一请求编号，可按需加页面分类。未获授权不要传身份信息。','200 时读取 creative、clickUrl、eventToken 和 expiresAt 等。204 表示无匹配，收起广告位。'],
+ 'ad-events':['publisher','沙箱 / 正式','绑定原广告位及其事件凭证。先展示，再按实际情况回传可见或点击，每个事件一个编号，重试复用同一编号。','正式回执中的 accepted、charged、held、duplicate 分别表示接收、扣费、待核和重复。沙箱不记账。'],
+ 'products':['commerce','正式','先完成商城检查。建议使用本站稳定的 sku。与 productId 二选一，修改商品时提高 revision。','按 sku 提交时查看 sku 和 item.revision 等。已同步商品后续由接口维护。'],
+ 'category-mappings':['all','正式','将本站的类目编码映射为平台标准分类，修改时递增版本。','核对返回的类目映射记录。'],
+ 'catalog':['commerce','正式','返回当前站点的目录，不需要广告位。','读取 items 中的 sku、productId、revision、available 等字段。'],
+ 'campaigns':['commerce','正式','选用已同步且在售的商品，填写独立请求编号、素材及预算。请用自己的商品标识。','记录计划编号，进入工作台查看审核状态。提交成功不代表计划已经投放。'],
+ 'list':['commerce','正式','查询当前站点的投放计划。','核对计划列表和状态。'],
+ 'offline':['commerce','正式','使用 catalog 中的数字 productId。如果按 sku 维护，建议通过 products 提升版本并设置 available 为 false。','查看 count，核对相关计划是否已停止。'],
+ 'identity':['all','正式','仅在相应用途已告知并取得授权后操作。subject 为本站随机引用，不要使用邮箱、手机号或明文账号。','按 action 检查授权状态、待确认操作或撤回结果。'],
+ 'consents':['all','正式','用于访客授权。使用本站随机 visitor，并按当前动作提供目标或用途。','核对是否获准和授权范围，短票只用于对应站点和用途。'],
+ 'erase':['commerce','正式','按用户请求删除商城历史兴趣。items 中填需处理的商品标识，不要上传个人资料。','检查处理回执，在本地同步更新用户可见的记录。'],
+ 'behaviors':['commerce','正式','仅上传获准的商城事件。商品用 sku 或 productId，身份引用与访客短票不能混用。occurred 使用真实事件的毫秒时间戳。','核对 accepted、duplicate、phase 等字段。接收成功不代表有权展示个性化广告。'],
+ 'signal-proof':['commerce','正式','根据来源记录核对商品、动作、原事件时间和回执。','检查 phase 与 accepted。核对不一致可能转入待核。'],
+ 'measurement':['commerce','正式','统计效果需要单独授权。根据 action 申请确认、查询状态或撤回。','需要确认时返回 url。查询时核对 active 和 measurementReceipt 的有效期。'],
+ 'arrivals':['commerce','正式','仅在发生真实点击并授权后提交。核对来源站点、原始点击回执、商品和效果授权回执。','检查 valid 与 pending。待核期间不能据此认定到站成功。'],
+ 'orders':['commerce','正式','先核实有效到站和效果许可。order 使用随机回执，cents 使用整数分。切勿传真实订单号或支付信息。','核对 accepted、repeat。订单只作为效果声明，平台账单单独核算。']
+}
+const $=s=>document.getElementById(s)
+const spec=JSON.parse($('spec').textContent)
+const api=Object.entries(info).map(([name,[group,env,condition,ret]])=>{
+ const p=spec.paths['/'+name].post
+ return {name,group,env,condition,ret,title:p.summary,...p.requestBody.content['application/json']}
+})
+const types={array:'数组',integer:'整数',object:'对象',boolean:'布尔值',string:'字符串',number:'数值'}
+const typeName=s=>s.oneOf?s.oneOf.map(typeName).join(' 或 '):[s.type].flat().map(t=>types[t]).join(' 或 ')
+function format(s){
+ return [s.enum?.join('、'),s.maxLength!=null&&'最多 '+s.maxLength+' 字符',s.minimum!=null&&'最小 '+s.minimum,s.maxItems&&'最多 '+s.maxItems+' 项',s.minItems&&'至少 '+s.minItems+' 项',s.type==='array'&&'元素为'+typeName(s.items),s.properties&&'包含 '+Object.keys(s.properties).join('、'),s.pattern].filter(Boolean).join('，')||'—'
+}
+let current
+function sample(){
+ const eg={...current.example}
+ if(current.name==='check'&&$('filter').value==='publisher')eg.slot='EXAMPLE_FEED'
+ $('data').value=JSON.stringify(eg,null,2);$('result').textContent=''
+}
+function select(row){
+ current=row
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',String(row.name===b.dataset.id)))
+ $('title').textContent=row.title
+ $('meta').textContent=({all:'媒体与商城',commerce:'独立商城',publisher:'媒体网站'})[row.group]+'　·　'+row.env
+ $('path').textContent='POST '+spec.servers[0].url+'/'+row.name
+ $('requirements').textContent=row.condition
+ $('out').textContent=row.ret
+ const table=document.querySelector('tbody');table.replaceChildren()
+ for(const [field,s] of Object.entries(row.schema.properties)){
+   const r=table.insertRow(),label=r.insertCell();label.textContent=field
+   if(row.schema.required.includes(field)){const tip=document.createElement('small');tip.textContent='必填';label.append(tip)}
+   r.insertCell().textContent=typeName(s);r.insertCell().textContent=format(s)
+ }
+ sample()
+}
+function list(){
+ const search=$('q').value.trim().toLowerCase(),role=$('filter').value
+ const rows=api.filter(v=>(role==='all'||v.group==='all'||role===v.group)&&[v.name,v.title,...Object.keys(v.schema.properties)].some(s=>s.toLowerCase().includes(search)))
+ const nav=document.querySelector('nav');nav.replaceChildren()
+ for(const r of rows){
+  const b=document.createElement('button'),sub=document.createElement('small')
+  b.textContent=r.title;b.dataset.id=r.name;sub.textContent='/'+r.name;b.append(sub)
+  b.onclick=()=>{select(r);if(matchMedia('(max-width:760px)').matches)$('box').scrollIntoView()}
+  nav.append(b)
+ }
+ $('count').textContent=rows.length+' 项匹配，共 '+api.length+' 个接口'
+ $('missing').hidden=rows.length!==0;$('box').hidden=!rows.length
+ if(rows.length)select(rows.find(v=>v===current)||rows[0])
+}
+function inspect(x,s,path,issues){
+ const mark=msg=>issues.push(path+'　'+msg)
+ if(s.oneOf&&!s.type){
+   if(!s.oneOf.some(rule=>{const errors=[];inspect(x,rule,path,errors);return errors.length===0}))mark('期望'+typeName(s)+'且符合格式限制')
+   return
+ }
+ const check={string:()=>typeof x==='string',number:()=>Number.isFinite(x),integer:()=>Number.isSafeInteger(x),object:()=>x!==null&&typeof x==='object'&&!Array.isArray(x),boolean:()=>typeof x==='boolean',array:()=>Array.isArray(x)}
+ if(![s.type].flat().some(k=>check[k]()))return mark('需要'+typeName(s))
+ if(s.type==='object'){
+   for(const f of s.required||[])if(!Object.hasOwn(x,f))mark('缺少 '+f)
+   for(const [f,val] of Object.entries(x)){
+     if(!Object.hasOwn(s.properties,f)){if(s.additionalProperties===false)mark('含有未声明的字段');continue}
+     inspect(val,s.properties[f],path+'.'+f,issues)
+   }
+ }else if(s.type==='array'){
+   if(x.length>s.maxItems||x.length<s.minItems)return mark('数组长度超出范围')
+   x.forEach((v,i)=>inspect(v,s.items,path+'['+i+']',issues))
+ }else{
+   if(s.enum&&!s.enum.includes(x))mark('请选用 '+s.enum.join('、'))
+   if(typeof x==='string'&&s.maxLength&&x.length>s.maxLength)mark('字符过长')
+   if(s.pattern&&!(new RegExp(s.pattern)).test(x))mark('格式不符')
+   if(s.minimum!=null&&x<s.minimum)mark('低于允许值')
+ }
+}
+$('verify').onclick=()=>{
+ const errors=[]
+ try{
+   const value=JSON.parse($('data').value)
+   inspect(value,current.schema,'请求体',errors)
+   if(!errors.length){
+     const role=$('filter').value
+     if(value.environment==='sandbox'&&!current.env.includes('沙箱'))errors.push('当前接口需要正式环境')
+     if(current.name==='check'){
+       if(role==='publisher'&&!value.slot)errors.push('媒体网站检查时请传入 slot')
+       if(role==='commerce'&&Object.hasOwn(value,'slot'))errors.push('独立商城检查时请移除 slot')
+     }
+     const variants=current.schema.oneOf
+     if(variants&&variants.filter(rule=>rule.required.every(k=>Object.hasOwn(value,k))).length!==1)errors.push('请在 sku 和 productId 中选择一个商品标识')
+     if(value.subject&&(value.visitor||value.ticket&&['ad-requests','behaviors'].includes(current.name)))errors.push('请勿混用账号与访客标识')
+   }
+ }catch{errors.push('无法按 JSON 解析，请检查引号、括号及末尾逗号。')}
+ $('result').className=errors.length?'bad':''
+ $('result').textContent=errors.length?errors.slice(0,6).join('\n'):'示例结构通过。未连接服务器，权限、业务规则和凭证另行核验。'
+}
+$('data').oninput=()=>{$('result').textContent=''}
+$('q').oninput=list;$('filter').onchange=list;$('reset').onclick=sample
+if(['publisher','commerce'].includes(location.hash.slice(1)))$('filter').value=location.hash.slice(1)
+list()
+</script></body></html>

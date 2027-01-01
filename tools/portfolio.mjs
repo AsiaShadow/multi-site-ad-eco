@@ -92,6 +92,8 @@ export async function portfolio({check,client,admin}){
     await owner.request('console/slot',{site:child,code:slot})
     await assert.rejects(sdk.check(),{status:400})
     await owner.request('console/slot',{site:child,code:slot})
+    assert.equal(await sdk.request('audio'),null,'重新启用后须先联调')
+    assert.equal((await sdk.check()).format,'VERTICAL')
   })
   await check('独立活动日历使用真实服务端适配器请求广告并回传事件',async()=>{
     const server=createCalendar({site:child,key,base:sandbox,port:0})
@@ -114,6 +116,9 @@ export async function portfolio({check,client,admin}){
     const all=await board(),one=await board(owner,child),zero=await board(owner,root)
     assert.ok(one.stats.length&&one.stats.every(r=>r.site===child))
     assert.equal(zero.stats.length,0)
+    assert.equal(one.balance,0)
+    assert.equal(all.balance,zero.balance)
+    assert.ok(zero.balance>0)
     assert.equal(all.balance,one.balance+zero.balance)
     assert.deepEqual(all.ledger,one.ledger)
     assert.ok(all.ledger.every(r=>r.site===child&&r.amount===undefined))

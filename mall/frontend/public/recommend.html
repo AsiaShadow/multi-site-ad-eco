@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https:; form-action 'none'; base-uri 'none'">
+<title>合作网站商品推荐 · 星选商城</title>
+<style>
+*{box-sizing:border-box}body{color:#1c2027;background:#f5f4f1;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;margin:0;padding:clamp(14px,5vw,35px);overflow-wrap:anywhere}
+main{max-width:508px;margin:auto;background:white;padding:clamp(18px,6vw,32px);border:1px solid #e7e4de;border-radius:22px}
+header{display:flex;align-items:center;gap:10px;font-weight:bold}header span{background:#17181b;border-radius:10px;color:white;font-size:20px;width:36px;text-align:center}h1{font-size:24px;line-height:1.35;margin:24px 0 8px}
+p,small{color:#59636e;margin:8px 0 16px}small{display:block;font-size:13px}section{background:#f7f8fa;border-radius:14px;padding:16px;margin:18px 0}
+label,section b{display:block}section b{margin:4px 0 16px}select{font:inherit;width:100%;padding:9px;border:1px solid #d4dbe1;background:white;border-radius:9px;color:#18243b}
+button,a{font:inherit;font-weight:600;border:1px solid #dcdfe4;border-radius:12px;padding:11px 14px;color:#252b36;background:white;text-align:center;text-decoration:none;cursor:pointer}button:hover,a:hover{border-color:#758093}
+#ok{background:#191a1d;color:white;flex:1}button:disabled{opacity:.5;cursor:default}footer,article{display:flex;gap:10px;align-items:center}article{justify-content:space-between;padding:12px 0;border-top:1px solid #e3e6ec}article button{padding:6px 12px;flex-shrink:0}
+#note{color:#18519b;margin:12px 0;white-space:pre-wrap}#note:empty{display:none}#list{margin-top:20px}#list:empty{display:none}[hidden]{display:none!important}
+</style><script src="./recommend.js" defer></script></head>
+<body><main><header><span>◇</span>星选商城</header><h1>单件商品推荐</h1>
+<p>仅将下方商品的编号和分类交给聚量智投，用于在指定网站优先展示同款或同类广告。不会把账号和浏览记录交给该网站。</p>
+<div role="status" id="note">正在核对网站和商品…</div>
+<section hidden id="box"><label>最近 30 分钟浏览的商品</label><b id="item"></b>
+<label for="site">接收推荐的网站</label><select id="site"></select><small id="origin"></small></section>
+<small>授权最长 24 小时。浏览器限制跨站 Cookie 时，仅在确认的网页标签内保存本站随机凭据。要随浏览自动更新，请在商城「隐私与推荐」中选择网站。拒绝不影响购物或阅读。</small>
+<footer><button id="cancel">暂不使用</button><button id="ok" hidden>仅允许这个网站</button><a href="/mall/" id="back" hidden>去商城</a></footer><div id="list"></div>
+</main></body></html>

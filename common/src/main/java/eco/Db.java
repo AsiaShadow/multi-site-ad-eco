@@ -19,12 +19,16 @@ public class Db implements ServletContextListener {
             config.load(input);
             key=config.getProperty("key");
             origin=config.getProperty("origin");
+            var cookie=e.getServletContext().getSessionCookieConfig();
+            if(config.containsKey("ads.api"))cookie.setName("SESSION_"+site);
+            cookie.setHttpOnly(true);
+            cookie.setSecure(origin.startsWith("https:"));
             Class.forName("com.mysql.cj.jdbc.Driver");
             HikariConfig h=new HikariConfig();
             h.setJdbcUrl(config.getProperty("jdbc"));
             h.setUsername(config.getProperty("user"));
             h.setPassword(config.getProperty("password"));
-            h.setMaximumPoolSize(12);
+            h.setMaximumPoolSize(site.equals("ads")?22:12);
             h.setMinimumIdle(1);
             h.setConnectionTimeout(4000);
             h.setPoolName("eco-"+site);

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1374" viewBox="0 0 1200 1374" role="img" aria-label="聚量智投 V4.0 四站部署与第三方接入架构图"><title>聚量智投 V4.0 四站部署与第三方接入架构图</title><defs><marker id="arc-blue" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#1d53bf"/></marker><marker id="arc-teal" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#007667"/></marker><marker id="arc-gold" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#935319"/></marker><marker id="arc-lav" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#65439e"/></marker><marker id="arc-sub" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#45617b"/></marker><marker id="arc-white" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#fff"/></marker></defs><rect width="100%" height="100%" rx="16" fill="#fff"/>
+<rect x="10" y="8" width="1180" height="120" rx="21" fill="#102d4b" stroke="none" stroke-width="1.6"/>
+<text x="39" y="56" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="32" fill="#fff" font-weight="700" text-anchor="start">聚量智投   /   四站部署与第三方接入</text>
+<text x="40" y="98" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="22" fill="#cee2fa" font-weight="400" text-anchor="start">浏览器访问各自的网站。业务服务通过 HTTPS 交换必要的数据。每个站点只读写自己的数据库。</text>
+<rect x="10" y="158" width="384" height="310" rx="18" fill="#f0f5ff" stroke="none" stroke-width="1.6"/>
+<rect x="32" y="182" width="48" height="44" rx="11" fill="#1d53bf" stroke="none" stroke-width="1.6"/>
+<text x="56" y="213" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="25" fill="#fff" font-weight="700" text-anchor="middle">A</text>
+<text x="93" y="214" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="28" fill="#1d53bf" font-weight="700" text-anchor="start">聚量工作台</text>
+<text x="35" y="270" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="600" text-anchor="start">管理员、广告主、发布商</text>
+<text x="35" y="310" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">登录、入驻、送审、对账</text>
+<text x="35" y="350" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">Vue 3  /  TypeScript</text>
+<rect x="28" y="375" width="348" height="74" rx="11" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="202" y="405" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#1d53bf" font-weight="700" text-anchor="middle">/ads/</text>
+<text x="202" y="433" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="20" fill="#45617b" font-weight="400" text-anchor="middle">浏览器不持有站点密钥</text>
+<path d="M202 474 v34" stroke="#1d53bf" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-blue)" marker-start="url(#arc-blue)"/>
+<rect x="10" y="514" width="384" height="85" rx="15" fill="#fff" stroke="#1d53bf" stroke-width="2"/>
+<text x="202" y="548" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="24" fill="#1d53bf" font-weight="700" text-anchor="middle">/ads/api/console/*</text>
+<text x="202" y="580" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">会话与工作区</text>
+<path d="M202 604 v33" stroke="#1d53bf" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-blue)" marker-start="url(#arc-blue)"/>
+<rect x="408" y="158" width="384" height="310" rx="18" fill="#eaf8f5" stroke="none" stroke-width="1.6"/>
+<rect x="430" y="182" width="48" height="44" rx="11" fill="#007667" stroke="none" stroke-width="1.6"/>
+<text x="454" y="213" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="25" fill="#fff" font-weight="700" text-anchor="middle">B</text>
+<text x="491" y="214" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="28" fill="#007667" font-weight="700" text-anchor="start">自营业务网站</text>
+<text x="433" y="270" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="600" text-anchor="start">星选商城  ·  商品与订单</text>
+<text x="433" y="310" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">潮汐资讯  ·  阅读与投稿</text>
+<text x="433" y="350" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">光年视界  ·  播放与创作</text>
+<rect x="426" y="375" width="348" height="74" rx="11" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="405" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#007667" font-weight="700" text-anchor="middle">Gateway  /  HubClient</text>
+<text x="600" y="433" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="20" fill="#45617b" font-weight="400" text-anchor="middle">各自的用户、内容与数据库</text>
+<path d="M600 474 v34" stroke="#007667" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-teal)" marker-start="url(#arc-teal)"/>
+<rect x="408" y="514" width="384" height="85" rx="15" fill="#fff" stroke="#007667" stroke-width="2"/>
+<text x="600" y="548" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="24" fill="#007667" font-weight="700" text-anchor="middle">/ads/api/hub/*</text>
+<text x="600" y="580" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">内置站点适配</text>
+<path d="M600 604 v33" stroke="#007667" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-teal)" marker-start="url(#arc-teal)"/>
+<rect x="806" y="158" width="384" height="310" rx="18" fill="#f5f1fd" stroke="none" stroke-width="1.6"/>
+<rect x="828" y="182" width="48" height="44" rx="11" fill="#65439e" stroke="none" stroke-width="1.6"/>
+<text x="852" y="213" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="25" fill="#fff" font-weight="700" text-anchor="middle">C</text>
+<text x="889" y="214" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="28" fill="#65439e" font-weight="700" text-anchor="start">外部合作方</text>
+<text x="831" y="270" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="600" text-anchor="start">独立商城  ·  商品同步</text>
+<text x="831" y="310" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">发布商  ·  同源 /adpulse</text>
+<text x="831" y="350" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">独立用户体系与数据库</text>
+<rect x="824" y="375" width="348" height="74" rx="11" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="998" y="405" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#65439e" font-weight="700" text-anchor="middle">X-Site  /  X-Key</text>
+<text x="998" y="433" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="20" fill="#45617b" font-weight="400" text-anchor="middle">仅服务端保存对应环境密钥</text>
+<path d="M998 474 v34" stroke="#65439e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-lav)" marker-start="url(#arc-lav)"/>
+<rect x="806" y="514" width="384" height="85" rx="15" fill="#fff" stroke="#65439e" stroke-width="2"/>
+<text x="998" y="548" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="24" fill="#65439e" font-weight="700" text-anchor="middle">/ads/api/v3/*</text>
+<text x="998" y="580" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">公开接入协议</text>
+<path d="M998 604 v33" stroke="#65439e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-lav)" marker-start="url(#arc-lav)"/>
+<rect x="10" y="643" width="1180" height="531" rx="21" fill="#f2f6fa" stroke="#d7e3ef" stroke-width="1.6"/>
+<text x="38" y="687" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="29" fill="#102c48" font-weight="700" text-anchor="start">A 机    聚量智投服务端</text>
+<text x="1160" y="687" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="23" fill="#45617b" font-weight="500" text-anchor="end">Java 21   /   Tomcat   /   JDBC</text>
+<rect x="36" y="714" width="1128" height="98" rx="15" fill="#1b477d" stroke="none" stroke-width="1.6"/>
+<text x="60" y="755" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="27" fill="#fff" font-weight="700" text-anchor="start">Platform.service</text>
+<text x="60" y="790" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="22" fill="#daedff" font-weight="400" text-anchor="start">分发请求、校验身份、生成追踪号</text>
+<path d="M493 734 v58" stroke="#8fb3da" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="525" y="754" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="23" fill="#fff" font-weight="700" text-anchor="start">ConsoleService     ·     V3.legacy     ·     V3.process</text>
+<text x="525" y="790" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="22" fill="#daedff" font-weight="400" text-anchor="start">工作区权限、统一字段校验、站点能力、沙箱隔离</text>
+<path d="M218 818 v28" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<rect x="36" y="853" width="364" height="126" rx="15" fill="#fff" stroke="#d8e3ed" stroke-width="1.6"/>
+<text x="218" y="892" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#1d53bf" font-weight="700" text-anchor="middle">入驻与目录</text>
+<text x="218" y="926" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#102c48" font-weight="600" text-anchor="middle">CommerceIntake</text>
+<text x="218" y="958" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">站点验权、商品与计划</text>
+<path d="M218 985 v24" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<path d="M600 818 v28" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<rect x="418" y="853" width="364" height="126" rx="15" fill="#fff" stroke="#d8e3ed" stroke-width="1.6"/>
+<text x="600" y="892" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#007667" font-weight="700" text-anchor="middle">授权与匹配</text>
+<text x="600" y="926" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#102c48" font-weight="600" text-anchor="middle">DeliveryDao</text>
+<text x="600" y="958" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">授权范围、兴趣与排序</text>
+<path d="M600 985 v24" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<path d="M982 818 v28" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<rect x="800" y="853" width="364" height="126" rx="15" fill="#fff" stroke="#d8e3ed" stroke-width="1.6"/>
+<text x="982" y="892" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#65439e" font-weight="700" text-anchor="middle">计费与复核</text>
+<text x="982" y="926" font-family="Consolas, 'Microsoft YaHei',monospace" font-size="22" fill="#102c48" font-weight="600" text-anchor="middle">SettlementService</text>
+<text x="982" y="958" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#45617b" font-weight="400" text-anchor="middle">事件核对、暂缓与分账</text>
+<path d="M982 985 v24" stroke="#45617b" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arc-sub)" marker-start="url(#arc-sub)"/>
+<rect x="36" y="1016" width="1128" height="127" rx="15" fill="#173953" stroke="none" stroke-width="1.6"/>
+<text x="62" y="1063" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#fff" font-weight="700" text-anchor="start">投放库   eco_v4_ads</text>
+<text x="62" y="1107" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#dceffe" font-weight="400" text-anchor="start">站点与角色  /  计划与素材  /  授权与回执  /  请求与事件  /  复核与账本  /  访问审计</text>
+<rect x="10" y="1198" width="1180" height="165" rx="18" fill="#fff8ec" stroke="#efdfbd" stroke-width="1.6"/>
+<text x="38" y="1242" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="25" fill="#935319" font-weight="700" text-anchor="start">两条辅助路径</text>
+<text x="38" y="1286" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">网页预览与访客授权由 /ads/bridge/* 处理，按登记来源和用途校验。预览无收入。</text>
+<text x="38" y="1325" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#102c48" font-weight="400" text-anchor="start">聚量按需向商城核对验证文件和商品页。A、B 可分机部署，C 代表合作方自己的环境。</text>
+</svg>

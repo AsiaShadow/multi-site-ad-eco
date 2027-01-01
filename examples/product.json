@@ -1,0 +1,8 @@
+{
+  "sku": "EAR-01",
+  "title": "轻量无线耳机",
+  "category": "audio",
+  "revision": 1,
+  "available": true,
+  "landing": "https://shop.example.org/products/1"
+}

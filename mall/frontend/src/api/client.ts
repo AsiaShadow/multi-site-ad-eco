@@ -50,6 +50,7 @@ export interface PlatformCampaign {
 }
 
 export interface CartSummary {
+  receipts?: Array<{receipt:string;created:string;cents:number;products:number;shared:boolean;lines?:Array<{product:number;title:string;spec:string;price:number;quantity:number}>}>
   items: Array<{
     id: number
     productId: number
@@ -252,9 +253,9 @@ export const api = {
     })
     return res.data
   },
-  simulateCart: async (items:CartSummary['items']) => {
+  simulateCart: async (items:CartSummary['items'],measure=false) => {
     const res=await request<{ok:boolean;data:CartSummary}>('/mall/api/local/cart/simulate',{
-      method:'POST',body:JSON.stringify({items:items.map(({id,quantity,priceCents})=>({id,quantity,priceCents}))})
+      method:'POST',body:JSON.stringify({measure,items:items.map(({id,quantity,priceCents})=>({id,quantity,priceCents}))})
     })
     return res.data
   },

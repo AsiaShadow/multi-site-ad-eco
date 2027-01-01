@@ -32,6 +32,17 @@ const categories = [
 
 const speedOptions = [0.75, 1, 1.25, 1.5, 2]
 
+function readStoredShortsSpeed(): number {
+  try {
+    const raw = localStorage.getItem('reels_shorts_speed')
+    if (!raw) return 1
+    const n = Number(raw)
+    return speedOptions.includes(n) ? n : 1
+  } catch {
+    return 1
+  }
+}
+
 const category = ref(typeof route.query.category === 'string' ? route.query.category : 'all')
 const videos = ref<ShortVideo[]>([])
 const slides = ref<FeedSlide[]>([])
@@ -42,11 +53,15 @@ const paused = ref(false)
 const videoError = ref(false)
 const currentTime = ref(0)
 const duration = ref(10)
-const playbackRate = ref(1)
+const playbackRate = ref(readStoredShortsSpeed())
 const loopSlide = ref(true)
 const inPip = ref(false)
 const pipSupported = ref(typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && Boolean(document.pictureInPictureEnabled))
 const shortcutsOpen = ref(false)
+const reasonTipOpen = ref(false)
+const privacyOpen = ref(false)
+let wasPlayingBeforePrivacy = false
+let returnFocusBeforePrivacy: HTMLElement | null = null
 const draggingProgress = ref(false)
 const hoverRatio = ref<number | null>(null)
 const touchOffsetY = ref(0)
@@ -157,7 +172,7 @@ async function maybePrefetchUpcomingAd(expectedSeq = feedSeq) {
       const anchorVideoId = s.video.id
       if (requestedAdAfterVideoIds.has(anchorVideoId)) continue
       requestedAdAfterVideoIds.add(anchorVideoId)
-      const ad = await requestReelsAd(800, s.video.category)
+      const ad = await requestReelsAd(2100, s.video.category)
       if (expectedSeq !== feedSeq || !ad || !ad.title) continue
       const insertAfter = slides.value.findIndex((item) => item.kind === 'video' && item.video.id === anchorVideoId)
       if (insertAfter < 0) continue
@@ -179,6 +194,7 @@ function activateCurrentVideo() {
   paused.value = false
   videoError.value = false
   commentOpen.value = false
+  reasonTipOpen.value = false
   resetWatchGate()
   const slide = currentSlide.value
   if (!slide || slide.kind !== 'video') {
@@ -324,6 +340,11 @@ function cycleSpeed() {
   const next = speedOptions[(idx + 1) % speedOptions.length]
   playbackRate.value = next
   if (videoEl.value) videoEl.value.playbackRate = next
+  try {
+    localStorage.setItem('reels_shorts_speed', String(next))
+  } catch {
+    // ignore
+  }
   flashHud(`倍速 ${next}x`)
   notify(`播放速度 ${next}x`, 'info')
 }
@@ -334,6 +355,16 @@ function seekByDelta(delta: number) {
   const next = Math.min(duration.value, Math.max(0, el.currentTime + delta))
   el.currentTime = next
   currentTime.value = next
+  flashHud(delta > 0 ? `快进 ${delta} 秒` : `快退 ${Math.abs(delta)} 秒`)
+}
+
+function seekToPercent(pct: number) {
+  const el = videoEl.value
+  if (!el || !duration.value) return
+  const target = Math.min(duration.value, Math.max(0, pct * duration.value))
+  el.currentTime = target
+  currentTime.value = target
+  flashHud(`跳转至 ${Math.round(pct * 100)}%`)
 }
 
 function onTimeUpdate() {
@@ -383,7 +414,7 @@ function onProgressPointerUp() {
 }
 
 function onWheel(e: WheelEvent) {
-  if (commentOpen.value || reelsSession.authOpen || shortcutsOpen.value) return
+  if (commentOpen.value || reelsSession.authOpen || shortcutsOpen.value || privacyOpen.value) return
   if (wheelLock) return
   if (Math.abs(e.deltaY) < 24) return
   wheelLock = true
@@ -414,13 +445,14 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 function onKeyDown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey || reelsSession.authOpen) return
+  if (e.ctrlKey || e.metaKey || e.altKey || reelsSession.authOpen || privacyOpen.value || document.querySelector('dialog[open]')) return
   const tag = (e.target as HTMLElement)?.tagName
   if (tag === 'BUTTON' && e.key === ' ') return
   if (tag === 'INPUT' || tag === 'TEXTAREA') return
   if (e.key === 'Escape') {
     shortcutsOpen.value = false
     commentOpen.value = false
+    reasonTipOpen.value = false
     return
   }
   if (e.key === '?') {
@@ -429,6 +461,11 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
   if (shortcutsOpen.value || commentOpen.value) return
+  if (/^[0-9]$/.test(e.key) && duration.value > 0) {
+    e.preventDefault()
+    seekToPercent(Number(e.key) / 10)
+    return
+  }
   if (e.key === 'ArrowDown' || e.key === 'j') {
     e.preventDefault()
     nextSlide()
@@ -463,8 +500,55 @@ function onVisibilityChange() {
     if(document.pictureInPictureElement===el)return
     clock.stop()
     el.pause()
-  } else if (currentSlide.value?.kind === 'video' && !paused.value) {
+  } else if (currentSlide.value?.kind === 'video' && !paused.value && !privacyOpen.value) {
     el.play().catch(() => {})
+  }
+}
+
+function onPrivacyOpened() {
+  if (privacyOpen.value) return
+  privacyOpen.value = true
+  reasonTipOpen.value = false
+  shortcutsOpen.value = false
+  const active = document.activeElement
+  returnFocusBeforePrivacy = active instanceof HTMLElement ? active : null
+  const el = videoEl.value
+  wasPlayingBeforePrivacy = Boolean(
+    currentSlide.value?.kind === 'video' && el && !el.paused && !el.ended && !videoError.value
+  )
+  if (wasPlayingBeforePrivacy && el) {
+    saveCurrentVideoProgress(true)
+    clock.stop()
+    el.pause()
+    paused.value = true
+  }
+}
+
+function onPrivacyClosed() {
+  if (!privacyOpen.value) return
+  privacyOpen.value = false
+  const el = videoEl.value
+  const shouldResume = wasPlayingBeforePrivacy
+  const targetFocus = returnFocusBeforePrivacy
+  wasPlayingBeforePrivacy = false
+  returnFocusBeforePrivacy = null
+
+  if (
+    shouldResume &&
+    currentSlide.value?.kind === 'video' &&
+    el &&
+    document.visibilityState === 'visible' &&
+    !el.ended &&
+    !videoError.value
+  ) {
+    el.play().then(() => (paused.value = false)).catch(() => {})
+  }
+  if (targetFocus && document.contains(targetFocus)) {
+    window.requestAnimationFrame(() => {
+      if (!privacyOpen.value && document.contains(targetFocus)) {
+        targetFocus.focus({ preventScroll: true })
+      }
+    })
   }
 }
 
@@ -603,6 +687,9 @@ function formatNum(n: number): string {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('privacy-opened', onPrivacyOpened)
+  window.addEventListener('open-privacy', onPrivacyOpened)
+  window.addEventListener('privacy-closed', onPrivacyClosed)
   document.addEventListener('visibilitychange', onVisibilityChange)
   if (reelsSession.loaded) buildFeed()
 })
@@ -619,6 +706,9 @@ onBeforeUnmount(() => {
   window.clearTimeout(hudTimer)
   saveCurrentVideoProgress(true)
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('privacy-opened', onPrivacyOpened)
+  window.removeEventListener('open-privacy', onPrivacyOpened)
+  window.removeEventListener('privacy-closed', onPrivacyClosed)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
@@ -821,9 +911,26 @@ onBeforeUnmount(() => {
                 {{ currentVideo.subscribed ? '已订阅' : '+ 订阅' }}
               </button>
             </div>
-            <div v-if="currentVideo.reason" class="reason-tag">
-              <ReelIcon name="sparkles" :size="11" />
-              <span>{{ currentVideo.reason }}</span>
+            <div v-if="currentVideo.reason" class="reason-tag-wrap">
+              <button
+                type="button"
+                class="reason-tag"
+                :aria-expanded="reasonTipOpen"
+                title="查看推荐原因"
+                @click.stop="reasonTipOpen = !reasonTipOpen"
+              >
+                <ReelIcon name="sparkles" :size="11" />
+                <span>{{ currentVideo.reason }}</span>
+              </button>
+              <div v-if="reasonTipOpen" class="shorts-reason-pop" role="region" aria-label="推荐原因" @click.stop>
+                <span>{{ currentVideo.reason }}</span>
+                <button type="button" class="srp-link" @click="reasonTipOpen = false; openPrivacyPanel()">
+                  隐私与推荐设置
+                </button>
+                <button type="button" class="srp-close" aria-label="关闭" @click="reasonTipOpen = false">
+                  <ReelIcon name="close" :size="12" />
+                </button>
+              </div>
             </div>
             <h2 class="v-title">{{ currentVideo.title }}</h2>
             <router-link :to="'/watch/'+currentVideo.id" class="view-details">详情与举报 <ReelIcon name="arrow-right" :size="13"/></router-link>
@@ -844,6 +951,9 @@ onBeforeUnmount(() => {
               :aria-valuemin="0"
               :aria-valuemax="Math.round(duration)"
               :aria-valuenow="Math.round(currentTime)"
+              @keydown.left.stop.prevent="seekByDelta(-2)"
+              @keydown.right.stop.prevent="seekByDelta(2)"
+              @keydown.home.stop.prevent="seekToPercent(0)"
               @touchstart.stop
               @touchmove.stop
               @touchend.stop
@@ -909,7 +1019,8 @@ onBeforeUnmount(() => {
         <div class="kbd-row"><kbd>Space</kbd><span>播放 / 暂停</span></div>
         <div class="kbd-row"><kbd>←</kbd> / <kbd>→</kbd><span>快退 / 快进 2 秒</span></div>
         <div class="kbd-row"><kbd>M</kbd><span>静音切换</span></div>
-        <div class="kbd-row"><kbd>S</kbd><span>切换倍速</span></div>
+        <div class="kbd-row"><kbd>S</kbd><span>切换并记忆倍速</span></div>
+        <div class="kbd-row"><kbd>0</kbd>–<kbd>9</kbd><span>跳转进度 0%–90%</span></div>
         <div class="kbd-row"><kbd>R</kbd><span>循环 / 自动连播</span></div>
         <div class="kbd-row"><kbd>P</kbd><span>画中画</span></div>
         <div class="kbd-row"><kbd>?</kbd><span>打开 / 关闭帮助</span></div>
@@ -1095,6 +1206,16 @@ onBeforeUnmount(() => {
   border-color: rgba(250, 64, 89, 0.55);
   color: #ffd5dc;
 }
+.ch-chip:focus-visible,
+.icon-pill:focus-visible,
+.speed-pill:focus-visible,
+.act-btn:focus-visible,
+.arrow-btn:focus-visible,
+.help-btn:focus-visible,
+.scrub-hit:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
+}
 .shorts-hud {
   position: absolute;
   top: 56px;
@@ -1225,17 +1346,58 @@ onBeforeUnmount(() => {
   border-color: rgba(255, 255, 255, 0.28);
   color: #e4e6ed;
 }
+.reason-tag-wrap {
+  position: relative;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .reason-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  padding: 2px 7px;
-  border-radius: 5px;
+  padding: 2px 8px;
+  border: 1px solid rgba(45, 212, 191, 0.34);
+  border-radius: 999px;
   background: rgba(45, 212, 191, 0.18);
   color: var(--cyan);
   font-size: 11px;
   font-weight: 600;
+  cursor: pointer;
+}
+.reason-tag:hover {
+  background: rgba(45, 212, 191, 0.28);
+  color: #fff;
+}
+.shorts-reason-pop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(12, 14, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 11px;
+  color: #d4d6e0;
+}
+.srp-link {
+  border: 0;
+  background: none;
+  color: #5eead4;
+  font-weight: 700;
+  font-size: 11px;
+  cursor: pointer;
+}
+.srp-close {
+  border: 0;
+  background: none;
+  color: #a1a1aa;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
 }
 .v-title { font-size: 15.5px; font-weight: 700; line-height: 1.3; }
 .v-desc {

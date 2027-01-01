@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1390" viewBox="0 0 1200 1390" role="img" aria-label="商品浏览、投放、结算与到站核验时序图"><title>商品浏览、投放、结算与到站核验时序图</title><defs><marker id="seq-blue" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#1d53bf"/></marker><marker id="seq-teal" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#007667"/></marker><marker id="seq-gold" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#935319"/></marker><marker id="seq-lav" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#65439e"/></marker><marker id="seq-sub" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#45617b"/></marker><marker id="seq-white" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto-start-reverse" viewBox="0 0 7 6"><path d="M0 0L7 3L0 6Z" fill="#fff"/></marker></defs><rect width="100%" height="100%" rx="16" fill="#fff"/>
+<rect x="10" y="6" width="1180" height="118" rx="20" fill="#102d4b" stroke="none" stroke-width="1.6"/>
+<text x="38" y="53" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="32" fill="#fff" font-weight="700" text-anchor="start">从看商品到核验到站</text>
+<text x="38" y="96" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#d8e9fe" font-weight="400" text-anchor="start">以已授权的内置商城与资讯站为例。外部合作方可用 v3 接口完成相应步骤。</text>
+<rect x="12" y="147" width="234" height="68" rx="14" fill="#1d53bf" stroke="none" stroke-width="1.6"/>
+<text x="129" y="191" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#fff" font-weight="700" text-anchor="middle">访客浏览器</text>
+<path d="M129 217 V1285" stroke="#a8bfd5" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 8"/>
+<rect x="320" y="147" width="234" height="68" rx="14" fill="#007667" stroke="none" stroke-width="1.6"/>
+<text x="437" y="191" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#fff" font-weight="700" text-anchor="middle">商城后端</text>
+<path d="M437 217 V1285" stroke="#a8bfd5" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 8"/>
+<rect x="646" y="147" width="234" height="68" rx="14" fill="#65439e" stroke="none" stroke-width="1.6"/>
+<text x="763" y="191" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#fff" font-weight="700" text-anchor="middle">聚量智投</text>
+<path d="M763 217 V1285" stroke="#a8bfd5" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 8"/>
+<rect x="954" y="147" width="234" height="68" rx="14" fill="#1d53bf" stroke="none" stroke-width="1.6"/>
+<text x="1071" y="191" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="27" fill="#fff" font-weight="700" text-anchor="middle">媒体后端</text>
+<path d="M1071 217 V1285" stroke="#a8bfd5" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 8"/>
+<rect x="12" y="234" width="1176" height="49" rx="10" fill="#eef4fb" stroke="none" stroke-width="1.6"/>
+<text x="36" y="267" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#45617b" font-weight="700" text-anchor="start">01    商品浏览    ·    先记录本站动作，符合范围才上报兴趣</text>
+<path d="M136 339 H431" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="212.5" y="304" width="141" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="283" y="327" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">打开商品 #2</text>
+<circle cx="129" cy="339" r="6" fill="#1d53bf"/>
+<path d="M430 408 H135" stroke="#007667" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#seq-teal)"/>
+<rect x="210" y="373" width="146" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="283" y="396" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#007667" font-weight="600" text-anchor="middle">返回商品详情</text>
+<circle cx="437" cy="408" r="6" fill="#007667"/>
+<path d="M444 477 H757" stroke="#007667" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-teal)"/>
+<rect x="492.5" y="442" width="215" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="465" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#007667" font-weight="600" text-anchor="middle">VIEW + 商品与回执</text>
+<circle cx="437" cy="477" r="6" fill="#007667"/>
+<path d="M756 546 H443" stroke="#65439e" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#seq-lav)"/>
+<rect x="527" y="511" width="146" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="534" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#65439e" font-weight="600" text-anchor="middle">返回接收状态</text>
+<circle cx="763" cy="546" r="6" fill="#65439e"/>
+<rect x="12" y="574" width="1176" height="49" rx="10" fill="#eef8f5" stroke="none" stroke-width="1.6"/>
+<text x="36" y="607" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#007667" font-weight="700" text-anchor="start">02    媒体请求    ·    核对广告位、用途和计划。无授权时使用页面主题或普通投放</text>
+<path d="M136 677 H1065" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="396" y="642" width="408" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="665" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">打开资讯页，广告组件请求 NEWS_FEED</text>
+<circle cx="129" cy="677" r="6" fill="#1d53bf"/>
+<path d="M1064 746 H769" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="838.5" y="711" width="157" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="917" y="734" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">ad-requests</text>
+<circle cx="1071" cy="746" r="6" fill="#1d53bf"/>
+<path d="M770 815 H1065" stroke="#65439e" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#seq-lav)"/>
+<rect x="800" y="780" width="234" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="917" y="803" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#65439e" font-weight="600" text-anchor="middle">创意、链接、事件凭证</text>
+<circle cx="763" cy="815" r="6" fill="#65439e"/>
+<path d="M1064 884 H135" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#seq-blue)"/>
+<rect x="358" y="849" width="484" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="872" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">媒体返回广告并渲染。没有匹配计划时返回 204</text>
+<circle cx="1071" cy="884" r="6" fill="#1d53bf"/>
+<rect x="12" y="916" width="1176" height="49" rx="10" fill="#f3effb" stroke="none" stroke-width="1.6"/>
+<text x="36" y="949" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="23" fill="#65439e" font-weight="700" text-anchor="start">03    展示和点击    ·    计费与后续效果分开判定</text>
+<path d="M136 1020 H1065" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="406" y="985" width="388" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="1008" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">展示、可见、用户主动点击，逐次上报</text>
+<circle cx="129" cy="1020" r="6" fill="#1d53bf"/>
+<path d="M1064 1087 H769" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="851.5" y="1052" width="131" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="917" y="1075" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">ad-events</text>
+<circle cx="1071" cy="1087" r="6" fill="#1d53bf"/>
+<path d="M770 1154 H1065" stroke="#65439e" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="9 7" marker-end="url(#seq-lav)"/>
+<rect x="844" y="1119" width="146" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="917" y="1142" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#65439e" font-weight="600" text-anchor="middle">已接收或待核</text>
+<circle cx="763" cy="1154" r="6" fill="#65439e"/>
+<path d="M136 1221 H431" stroke="#1d53bf" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-blue)"/>
+<rect x="166" y="1186" width="234" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="283" y="1209" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#1d53bf" font-weight="600" text-anchor="middle">点击确认后打开落地页</text>
+<circle cx="129" cy="1221" r="6" fill="#1d53bf"/>
+<path d="M444 1284 H757" stroke="#007667" stroke-width="3.5" fill="none" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#seq-teal)"/>
+<rect x="494" y="1249" width="212" height="31" rx="7" fill="#fff" stroke="none" stroke-width="1.6"/>
+<text x="600" y="1272" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="21" fill="#007667" font-weight="600" text-anchor="middle">授权有效时核验到站</text>
+<circle cx="437" cy="1284" r="6" fill="#007667"/>
+<rect x="11" y="1312" width="1178" height="67" rx="13" fill="#f0f4f8" stroke="none" stroke-width="1.6"/>
+<text x="35" y="1355" font-family="'Microsoft YaHei', 'Noto Sans CJK SC',sans-serif" font-size="22" fill="#45617b" font-weight="400" text-anchor="start">实线为请求，虚线为响应。图中省略重复确认、回执补充和订单回传。详情见后续示例。</text>
+</svg>

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>聚量智投 V4.0 P0 · Windows Server 独立试部署</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#12233f;font:15px/1.65 "Microsoft YaHei UI",system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:35px 25px 60px}header{padding:30px 34px 33px;border-radius:21px;color:white;background:linear-gradient(115deg,#132744,#174894)}
+header small{color:#b0ddff;letter-spacing:.09em;font-weight:700}h1,h2,p{margin:0}h1{margin:11px 0 5px;font-size:29px}header p{color:#d6e9ff}
+section{margin-top:18px;padding:24px 28px;border:1px solid #e0e6f1;border-radius:17px;background:white}h2{font-size:19px;letter-spacing:.02em}
+section p{color:#53637d;margin:6px 0 14px}a{color:#2158c6;text-decoration:none}a:hover{text-decoration:underline}a:not([href]){color:#79889f;pointer-events:none}
+form{margin-top:15px}.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h2 i{margin-right:10px;background:#eaf0ff;color:#2055c6;padding:4px 8px;font:700 14px/1.5 system-ui;border-radius:8px}.hosts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:12px}
+input,button{font:inherit}input:not([type=checkbox]){display:block;background:#fcfdff;color:#15294b;padding:8px 12px;border-radius:9px;border:1px solid #c9d5e7;width:100%;margin-top:4px;font:15px/1.5 Consolas,monospace}
+input:focus-visible,button:focus-visible{outline:3px solid #bad1ff;outline-offset:1px}label{font-size:14px;color:#485b76}button{border:0;border-radius:10px;color:white;background:#1d56d9;padding:10px 19px;cursor:pointer;font-weight:600}button:disabled{background:#c2cee2;cursor:default}
+.row{display:grid;grid-template-columns:135px minmax(150px,1fr) 96px minmax(210px,1.2fr);align-items:center;gap:16px;border-top:1px solid #e5eaf1;margin-top:12px;padding-top:12px}
+.row strong{font-size:16px}input[readonly]{background:#f3f6fb!important}a:focus-visible{outline:3px solid #9bbafa;outline-offset:3px}section p:last-child{margin-bottom:0}aside{overflow-wrap:anywhere}.row small{display:block;font:13px/1.6 Consolas,monospace;color:#70819c}.row>a{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+#save{margin:21px 0 5px}#state{color:#4e6081;font-size:14px}.files{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.files a{padding:13px 16px;background:#f1f5fd;border-radius:11px;overflow-wrap:anywhere}.files small{display:block;margin-top:4px;font:13px/1.6 Consolas,monospace}ol{padding-left:23px}li{padding:5px 0}code{font:14px/1.5 Consolas,monospace;overflow-wrap:anywhere;padding:2px 6px;background:#f0f4fa;border-radius:5px}
+aside{border-left:3px solid #d89825;padding:10px 14px;background:#fff8eb;color:#815000;border-radius:5px}footer{text-align:center;margin-top:18px;color:#65758f;font-size:13px}
+@media(max-width:780px){main{padding:15px 11px 36px}section,header{padding:17px}h1{font-size:23px}.hosts{grid-template-columns:1fr;gap:9px}.row{grid-template-columns:1fr 84px;gap:7px}.row strong,.row a{grid-column:1/-1}.row small{display:inline;margin-left:7px}.files{grid-template-columns:1fr 1fr;gap:7px}.files a{padding:10px}button{width:100%}}
+</style>
+<main>
+<header><small>聚量智投　/　V4.0 P0　　WINDOWS SERVER · X64</small><h1>四站独立试部署</h1>
+<p>保留正在使用的旧站，在另一组端口上体验新版。先准备两个空目录和四个可用的 HTTPS 端口。</p></header>
+<section><h2>开始前请确认</h2>
+<p><strong>本包只用于全新安装。</strong> A、B 机各建一个新的 <code>D:\AdEcoV4</code>，没有 D 盘可用 <code>C:\AdEcoV4</code>。如果目录已存在，请另选空目录。不要覆盖旧站、混用旧连接文件或复制旧数据库。新版使用独立演示数据，旧账号、计划、余额和上传内容不会自动迁入。</p>
+<aside>管理员和其他预置账号使用公开的固定演示密码。部署前请在云防火墙和 Windows 入站规则中限制访问来源，只允许可信测试人员及必要的服务器 IP。对外地址首次部署按提示输入 <code>DEMO</code>。切换新旧版本请使用不同浏览器配置文件，避免同主机不同端口共用 Cookie。</aside></section>
+<section><h2><i>01</i>填写新站地址</h2>
+<p>只填能从访问端和合作服务器到达的 IPv4 或域名。默认使用 18443 至 18446，可逐站修改。请避开旧版和其他服务的端口。本页只检查格式，安装脚本会检查监听端口。也可跳过本步，直接在 A 机部署脚本中输入。</p>
+<form autocomplete="off"><div class="hosts"><label>A 机 · 聚量智投<input id="hostA" placeholder="输入 A 机的 IP" spellcheck="false"></label><label>B 机 · 业务网站<input id="hostB" placeholder="输入 B 机的 IP，单机可与 A 相同" spellcheck="false"></label></div>
+<label><input id="split" type="checkbox"> 为商城、资讯和视频分别填写 IP</label>
+<div id="services"></div><div class="line" id="save"><button id="export" type="button" disabled>下载 ads-config.json</button><span role="status" id="state"></span></div></form>
+</section><section><h2><i>02</i>按机器复制部署包</h2><p>从本页同级目录取对应 ZIP，经远程桌面复制到各服务器。先核对 SHA-256，再解压到新目录。每个站点的 00 脚本应直接位于站点文件夹内。</p>
+<div class="files" id="files"></div>
+<a href="部署前先读.txt">完整操作说明 ↗</a>　·　<a href="SHA256SUMS.txt">校验清单 ↗</a>　·　<a href="AdEco-cache/">可选依赖缓存 AdEco-cache ↗</a>
+<p>如已准备依赖缓存，请将整个 <code>AdEco-cache</code> 复制到每台机器的新目录，与站点文件夹同级。没有缓存时由脚本检测环境并按需下载。</p>
+</section><section><h2><i>03</i>先启动 A 机，再接入 B 机</h2>
+<ol><li>在 A 机将生成的 <code>ads-config.json</code> 放入 <code>D:\AdEcoV4\ads</code>，双击该目录的 <code>00_一键部署.cmd</code>。没有配置文件时按提示填写 IP 和端口。已安装的实例不会因下载新配置自动改变地址。</li>
+<li>三站都在 B 机时，安全复制 A 机新版的 <code>ads\private\transfer</code> 文件夹到 B 机 <code>D:\AdEcoV4\transfer</code>。分机时只取各站自己的 <code>站点名.join.json</code>，放在对应的 00 脚本旁。不要公开连接文件或复制整个 private 目录。</li>
+<li>在 B 机按商城、资讯、视频顺序，各双击一次 <code>00_一键部署.cmd</code>。等上一个成功再启动下一个。账号见每站的 <code>private\login.txt</code>。</li></ol>
+<aside>默认自签证书不会自动获得浏览器信任。若有匹配新 IP 或域名的受信任证书，首次安装前将带密码的 <code>site.pfx</code> 放到该站 00 脚本旁。请勿跳过证书校验。</aside>
+</section><section><h2><i>04</i>核对自签商城证书和访问效果</h2>
+<p>商城使用自签证书时，在 B 机新版商城运行 <code>02_检查状态.cmd</code>，记下证书指纹。只复制新版商城的公钥证书 <code>mall\private\site-public.cer</code>，核对证书 SHA-256 指纹后，改名为 <code>mall-public.cer</code>，放到 A 机的以下位置。</p>
+<p><code>D:\AdEcoV4\ads\private\run\webapps\ads\WEB-INF\mall-public.cer</code></p>
+<p>约 10 秒后，用广告主身份新建计划，检查商城商品能否列出。这个步骤处理聚量读取商城目录时的信任，浏览器信任仍要单独处理。</p>
+<ol><li>四站各运行 <code>02_检查状态.cmd</code>。在另一台获准访问的设备上，用独立浏览器配置打开第 01 步生成的四个地址，核对登录、左侧关联站点跳转和页面中的商品图片。</li>
+<li>在聚量登录页查看「电商平台入驻 / 认领商城」，以管理员身份查看「接入审核」和「站点接入策略」。</li>
+<li>演示结束可先停止新版业务站，再停止新版聚量。仅在新版目录运行 <code>03_停止网站.cmd</code>，收回临时放行规则。旧站原目录、地址和账号保持独立。</li></ol></section>
+<footer>此页在本地生成公开地址配置，不写入服务器，也不包含密码或密钥。只有主动点击站点链接才会访问相应服务器。</footer></main>
+<script>
+const el=id=>document.getElementById(id),ids=['ads','mall','news','reels'],names=['聚量智投','星选商城','潮汐资讯','光年视界']
+for(const [i,id] of ids.entries()){
+ const group=document.createElement('div')
+ group.className='row'
+ group.innerHTML='<strong>'+names[i]+'<small>/'+id+'/</small></strong><label>IP 或域名<input id="'+id+'" spellcheck="false" readonly></label><label>HTTPS 端口<input id="port'+i+'" value="'+(18443+i)+'" inputmode="numeric" maxlength="5"></label><a id="url'+i+'" target="_blank" rel="noopener noreferrer"></a>'
+ el('services').append(group)
+ const file=document.createElement('a')
+ file.href=id+'-v4.0-p0-windows-x64.zip'
+ file.download=id+'-v4.0-p0-windows-x64.zip'
+ file.innerHTML=(i?'B 机 · ':'A 机 · ')+names[i]+' ↓<small>'+file.download+'</small>'
+ el('files').append(file)
+}
+function valid(host){
+ if(/^[\d.]+$/.test(host))return host.split('.').length===4&&!/^(0|22[4-9]|23\d|24\d|25[0-5])\./.test(host)&&host.split('.').every(x=>/^(0|[1-9]\d{0,2})$/.test(x)&&Number(x)<=255)
+ return host.length<=253&&host.includes('.')&&/^[a-z]/.test(host.split('.').pop())&&host.split('.').every(x=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x))
+}
+function form(){
+ const seen=new Set(),origins={}
+ let err=''
+ for(const [i,id] of ids.entries()){
+   const entry=el(id),link=el('url'+i),port=el('port'+i).value
+   entry.readOnly=!i||!el('split').checked
+   if(entry.readOnly)entry.value=el(i?'hostB':'hostA').value.trim()
+   const host=entry.value.trim().toLowerCase()
+   const origin='https://'+host+(port==='443'?'':':'+port)
+   link.removeAttribute('href')
+   if(!valid(host)||/^127\./.test(host)||!/^[1-9]\d{0,4}$/.test(port)||+port>65535||seen.has(origin)){
+     link.textContent=seen.has(origin)?'同机端口重复':!valid(host)?'请填写有效地址':/^127\./.test(host)?'请输入可从外部访问的 IP':'端口应为 1 至 65535'
+     err=err||names[i]+' · '+link.textContent
+   }else{
+     seen.add(origin)
+     origins[id]=origin
+     link.href=origin+'/'+id+'/'
+     link.textContent=link.href+' ↗'
+   }
+ }
+ el('hostB').disabled=el('split').checked
+ el('export').disabled=!!err
+ el('state').textContent=err||'配置已就绪，点击站点链接可检查已部署的页面。'
+ if(err)return
+ const {ads,...rest}=origins
+ return {publicOrigin:ads,origins:rest,browserOrigin:ads,apiBase:ads+'/ads/api'}
+}
+document.querySelector('form').addEventListener('input',form)
+document.querySelector('form').addEventListener('submit',event=>event.preventDefault())
+el('export').onclick=()=>{
+ const cfg=form()
+ if(!cfg)return
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'}))
+ a.download='ads-config.json';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+form()
+</script></html>

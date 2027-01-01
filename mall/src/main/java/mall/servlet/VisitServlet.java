@@ -38,10 +38,16 @@ public class VisitServlet extends HttpServlet {
             long productId = Maps.lng(body, "productId", 0);
             String sourceSite = Maps.str(body, "sourceSite", "ad");
             String clickRef = Maps.str(body, "clickRef", "");
-            long requestId=eco.HubClient.verifyClick(productId,sourceSite,clickRef);
             boolean recorded=false;
-            if(requestId>0)try(Connection conn=eco.Db.open()){
-                recorded=visitDao.record(conn,productId,eco.Auth.id(req),sourceSite,requestId);
+            try(Connection conn=eco.Db.open()){
+                long uid=eco.Auth.id(req);
+                String receipt=eco.PrivacyQueue.receipt(conn,uid);
+                long requestId=eco.HubClient.verifyClick(productId,sourceSite,clickRef,receipt);
+                if(requestId>0){
+                    conn.setAutoCommit(false);
+                    if(receipt.equals(eco.PrivacyQueue.receipt(conn,uid)))recorded=visitDao.record(conn,productId,uid,sourceSite,requestId);
+                    conn.commit();
+                }
             }
             eco.Json.send(resp,Maps.ok(Map.of("recorded",recorded)));
         } catch (Exception e) {

@@ -357,7 +357,7 @@ export async function external({check,admin,buyer,client}){
     })
     fixture.listen(18321,'127.0.0.1')
     const resource=async(method,path,data,code=200,partner=adv)=>{
-      const response=await fetch(sandbox+'/ads/api/v2/'+path,{method,headers:{'Content-Type':'application/json','X-Site':partner.site,'X-Key':partner.key},body:JSON.stringify(data)})
+      const response=await fetch(sandbox+'/ads/api/'+(path.startsWith('v3/')?path:'v2/'+path),{method,headers:{'Content-Type':'application/json','X-Site':partner.site,'X-Key':partner.key},body:JSON.stringify(data)})
       const result=await response.json()
       assert.equal(response.status,code,result.error)
       return result
@@ -385,6 +385,9 @@ export async function external({check,admin,buyer,client}){
         }
       })
       await admin.request('console/publisher',{site,mediaType:'城市服务',creativeFormat:'VERTICAL'})
+      await hub(adv,'campaigns',{...form,landing},403)
+      await resource('POST','v3/catalog',{environment:'live'},403)
+      await hub(adv,'check',{})
       await hub(adv,'campaigns',{...form,landing:'https://other.example.org/signup'},400)
       const revision=Date.now()
       const item={title:'听音会',landing,available:true,revision,category:'headsets'}
@@ -392,6 +395,7 @@ export async function external({check,admin,buyer,client}){
       await check('新凭证需联调后方可投放，广告位与站点绑定',async()=>{
         await hub(pub,'ad-requests',{slot},204)
         await hub(pub,'check',{slot})
+        await resource('POST','v3/check',{slot,environment:'live'},200,pub)
       })
       await check('版本化外站目录、类目映射、旧版本拒绝和凭证隔离',async()=>{
         await resource('PUT','category-mappings/headsets',{category:'audio',revision})
@@ -415,10 +419,18 @@ export async function external({check,admin,buyer,client}){
       const before=(await buyer.request('console/dashboard')).owner.balance
       const ad=await hub(pub,'ad-requests',{slot,context:{category:'audio'}})
       assert.equal(ad.url,landing)
-      assert.equal(ad.image,form.reelsImage)
+      // This is an external origin. A relative /mall/... image would be resolved on the publisher's host.
+      assert.equal(ad.image,new URL(form.reelsImage,sandbox).href)
+      const asset=await fetch(ad.image,{redirect:'error'})
+      assert.equal(asset.status,200)
+      assert.match(asset.headers.get('content-type'),/^image\/jpeg/)
+      assert.deepEqual(Buffer.from(await asset.arrayBuffer()),fs.readFileSync('mall/frontend/dist'+form.reelsImage.slice(5)))
       assert.equal(ad.matchType,'CONTEXT')
       await check('未知站点之间显式授权、同编号来源隔离、擦除防重放和撤回',async()=>{
         const ref=randomUUID().replaceAll('-','').repeat(2),subject=randomUUID().replaceAll('-','').repeat(2)
+        await hub(adv,'privacy',{action:'issue',ref,target:site},403)
+        await hub(adv,'check',{})
+        for(const id of [advertiser,site])await admin.request('console/partner-privacy',{site:id,enabled:true})
         const {code}=await hub(adv,'privacy',{action:'issue',ref,target:site})
         const claimed=await hub(pub,'privacy',{action:'claim',ref:subject,code})
         const id=claimed.items[0].id
@@ -428,13 +440,29 @@ export async function external({check,admin,buyer,client}){
         const linked=await hub(pub,'ad-requests',{slot,subject})
         assert.equal(linked.matchType,'LINKED_PRODUCT')
         assert.equal(linked.url,landing)
+        const live=(p,route,data,code=200)=>resource('POST','v3/'+route,{environment:'live',...data},code,p)
+        const viaV3=await live(pub,'ad-requests',{slot,subject,requestId:randomUUID()})
+        assert.equal(viaV3.clickUrl,landing)
+        assert.match(viaV3.reason,/已授权的商品/)
         await hub(adv,'erase',{subject:ref,items:[2],through:Date.now()})
         assert.equal((await hub(adv,'behaviors',event)).accepted,0)
         assert.equal((await hub(pub,'ad-requests',{slot,subject})).matched,false)
         await hub(pub,'privacy',{action:'revoke',id,ref:subject})
         await hub(pub,'privacy',{action:'claim',ref:subject,code},403)
+        const {ticket}=await live(pub,'identity',{subject,action:'start',source:advertiser})
+        const connected=await live(adv,'identity',{subject:ref,action:'connect',ticket,target:site})
+        assert.equal(connected.linked,true)
+        const newEvent={...event,eventId:randomUUID(),occurred:Date.now(),type:'ADD_CART'}
+        assert.equal((await live(adv,'behaviors',newEvent)).accepted,1)
+        const personalized=await live(pub,'ad-requests',{slot,subject,requestId:randomUUID()})
+        assert.match(personalized.reason,/已授权的商品/)
+        assert.equal(personalized.clickUrl,landing)
+        await live(adv,'identity',{subject:ref,action:'revoke',id:connected.items[0].id})
+        assert.equal((await live(adv,'behaviors',newEvent)).accepted,0)
       })
       const click={token:ad.token,type:'CLICK'}
+      await hub(pub,'ad-events',click,400)
+      await hub(pub,'ad-events',{token:ad.token,type:'DISPLAY'})
       await check('已审批地址后来跳转，点击不入账',async()=>{
         redirect=true
         try{await hub(pub,'ad-events',click,400)}finally{redirect=false}

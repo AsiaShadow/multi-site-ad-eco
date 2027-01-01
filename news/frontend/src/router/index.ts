@@ -11,7 +11,8 @@ export default createRouter({
     return { top: 0 }
   },
   routes: [
-    {path:'/editor',name:'editor',component:()=>import('../views/EditorView.vue')},
+    { path: '/contribute', name: 'contribute', component: () => import('../views/ContributeView.vue') },
+    { path: '/editor', name: 'editor', component: () => import('../views/EditorView.vue') },
     { path: '/', name: 'home', component: HomeView },
     { path: '/article/:id', name: 'article', component: ArticleDetailView },
     { path: '/bookmarks', name: 'bookmarks', component: BookmarksView },

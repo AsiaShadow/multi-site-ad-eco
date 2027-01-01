@@ -1,5 +1,5 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<groupId>eco</groupId><artifactId>eco-parent</artifactId><version>1.0</version><packaging>pom</packaging>
+<groupId>eco</groupId><artifactId>eco-parent</artifactId><version>4.0.0</version><packaging>pom</packaging>
 <modules><module>common</module><module>ads</module><module>mall</module><module>news</module><module>reels</module></modules>
 <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
 <dependencies><dependency><groupId>jakarta.servlet</groupId><artifactId>jakarta.servlet-api</artifactId><version>6.1.0</version><scope>provided</scope></dependency></dependencies>

@@ -6,47 +6,71 @@ import { copyWatchLink, placeCaptions, playedSeconds, watchClock } from '../api/
 import ChannelMark from '../components/ChannelMark.vue'
 import CommentContent from '../components/CommentContent.vue'
 import CoverImage from '../components/CoverImage.vue'
+import MomentBookmarksPanel from '../components/MomentBookmarksPanel.vue'
+import PlayQueuePanel from '../components/PlayQueuePanel.vue'
 import ReelAdCard from '../components/ReelAdCard.vue'
 import ReelIcon from '../components/ReelIcon.vue'
 import ReportVideo from '../components/ReportVideo.vue'
+import SleepTimerMenu, { type SleepTimerChoice, type SleepTimerMode } from '../components/SleepTimerMenu.vue'
 import WatchLater from '../components/WatchLater.vue'
-import { notify, reelsSession, reportVideoProgressSafely } from '../stores/session'
+import {
+  addVideoMoment,
+  clearVideoMoments,
+  momentsState,
+  removeVideoMoment,
+  syncMomentsContext,
+  updateVideoMomentNote
+} from '../stores/moments'
+import {
+  addToQueue,
+  clearQueue,
+  isInQueue,
+  playQueueState,
+  promoteQueueItem,
+  removeFromQueue,
+  syncQueueOwner,
+  type QueueVideoItem
+} from '../stores/playQueue'
+import {
+  DEFAULT_WATCH_PREFS,
+  WATCH_SPEED_OPTIONS,
+  loadWatchPrefs,
+  prefsStorageFallback,
+  saveWatchPrefs
+} from '../stores/playbackPrefs'
+import { notify, openPrivacyPanel, reelsSession, reportVideoProgressSafely } from '../stores/session'
 
 const route = useRoute()
 const router = useRouter()
 
-const speedOptions = [0.5, 0.75, 1, 1.25, 1.5, 2]
+const speedOptions = [...WATCH_SPEED_OPTIONS]
+const initialPrefs = loadWatchPrefs()
 
-function readStoredAutoNext(): boolean {
-  try {
-    const v = localStorage.getItem('reels_auto_next')
-    return v === null ? true : v === '1'
-  } catch {
-    return true
-  }
-}
-
-function readStoredSpeed(): number {
-  try {
-    const n = Number(localStorage.getItem('reels_watch_speed') || '1')
-    return speedOptions.includes(n) ? n : 1
-  } catch {
-    return 1
-  }
-}
-
-const theater = ref(false)
+const theater = ref(initialPrefs.theater)
 const captions = ref(false)
-const captionsOn = ref(true)
-const autoNext = ref(readStoredAutoNext())
-const looping = ref(false)
+const captionsOn = ref(initialPrefs.captionsOn)
+const autoNext = ref(initialPrefs.autoNext)
+const looping = ref(initialPrefs.loop)
 const inPip = ref(false)
 const pipSupported = ref(typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && Boolean(document.pictureInPictureEnabled))
 const expanded = ref(false)
 const portrait = ref(false)
 const speedMenuOpen = ref(false)
+const sleepMenuOpen = ref(false)
+const queueOpen = ref(false)
+const momentOpen = ref(false)
 const shareMenuOpen = ref(false)
+const reasonOpen = ref(false)
 const kbdHelpOpen = ref(false)
+const privacyOpen = ref(false)
+const sleepMode = ref<SleepTimerMode>('off')
+const sleepRemainingSec = ref(0)
+const sleepSelectedMinutes = ref(0)
+const sleepPaused = ref(false)
+let sleepInterval = 0
+let wasPlayingBeforePrivacy = false
+let pausedCountdownByPrivacy = false
+let returnFocusBeforePrivacy: HTMLElement | null = null
 const commentInputEl = ref<HTMLInputElement | null>(null)
 const tapPulse = ref<'left' | 'right' | ''>('')
 let tapPulseTimer = 0
@@ -55,7 +79,28 @@ const video = ref<ShortVideo | null>(null)
 const related = ref<ShortVideo[]>([])
 // Keep the queue in this component only. A visitor without an account should not loop between two clips.
 const playedInQueue = new Set<number>()
-watch(()=>reelsSession.me.id,()=>playedInQueue.clear())
+watch(
+  () => reelsSession.me.id,
+  (uid) => {
+    playedInQueue.clear()
+    syncQueueOwner(uid)
+    queueOpen.value = false
+    momentOpen.value = false
+  },
+  { immediate: true }
+)
+const sidebarWeb = ref<{site:string;category:string}|null>(null)
+let placementSeq=0
+async function showSidebar(seq:number,category:string) {
+  const call=++placementSeq
+  sidebarWeb.value=null
+  sidebarAd.value=null
+  const placement=!reelsSession.me.id && await (window as any).Eco?.web?.(category)
+  if(seq!==loadSeq||call!==placementSeq)return
+  if(placement){ sidebarWeb.value=placement;return }
+  const ad=await requestReelsAd(2100,category)
+  if(seq===loadSeq&&call===placementSeq)sidebarAd.value=ad?.title?ad:null
+}
 const sidebarAd = ref<EcoAd | null>(null)
 const loading = ref(true)
 const errorMsg = ref('')
@@ -65,9 +110,9 @@ const playerBoxEl = ref<HTMLElement | null>(null)
 const progressTrackEl = ref<HTMLElement | null>(null)
 
 const paused = ref(false)
-const muted = ref(false)
-const volume = ref(1)
-const playbackRate = ref(readStoredSpeed())
+const muted = ref(initialPrefs.muted)
+const volume = ref(initialPrefs.volume)
+const playbackRate = ref(initialPrefs.speed)
 const currentTime = ref(0)
 const duration = ref(10)
 const draggingProgress = ref(false)
@@ -86,12 +131,118 @@ function flashHud(text: string) {
 }
 
 // 播完自动连播倒计时
+const UPNEXT_TOTAL_SEC = 5
 const upNextCountdown = ref(0)
 let countdownTimer = 0
 function clearUpNextCountdown() {
   window.clearInterval(countdownTimer)
   countdownTimer = 0
   upNextCountdown.value = 0
+}
+function cancelUpNextCountdown() {
+  if (upNextCountdown.value <= 0) return
+  clearUpNextCountdown()
+  flashHud('已取消自动连播')
+}
+
+function clearSleepInterval() {
+  window.clearInterval(sleepInterval)
+  sleepInterval = 0
+}
+
+function triggerSleepStop() {
+  clearSleepInterval()
+  clearUpNextCountdown()
+  sleepMode.value = 'off'
+  sleepRemainingSec.value = 0
+  sleepSelectedMinutes.value = 0
+  sleepMenuOpen.value = false
+  sleepPaused.value = true
+  const el = videoEl.value
+  if (el && !el.paused) {
+    flushWatchProgress(true)
+    el.pause()
+  }
+  paused.value = true
+  flashHud('睡眠定时已暂停播放')
+}
+
+function setSleepTimer(choice: SleepTimerChoice) {
+  clearSleepInterval()
+  sleepMenuOpen.value = false
+  sleepPaused.value = false
+  if (choice === 'off') {
+    sleepMode.value = 'off'
+    sleepRemainingSec.value = 0
+    sleepSelectedMinutes.value = 0
+    flashHud('已关闭睡眠定时')
+    return
+  }
+  if (choice === 'end') {
+    sleepMode.value = 'end'
+    sleepRemainingSec.value = 0
+    sleepSelectedMinutes.value = 0
+    flashHud('将在播完本集后停止')
+    return
+  }
+  sleepMode.value = 'timer'
+  sleepSelectedMinutes.value = choice
+  sleepRemainingSec.value = choice * 60
+  flashHud(`睡眠定时：${choice} 分钟后暂停`)
+  sleepInterval = window.setInterval(() => {
+    if (sleepRemainingSec.value <= 1) {
+      triggerSleepStop()
+    } else {
+      sleepRemainingSec.value -= 1
+    }
+  }, 1000)
+}
+
+function cycleSleepTimer() {
+  const order: SleepTimerChoice[] = ['off', 'end', 15, 30, 60]
+  const current: SleepTimerChoice =
+    sleepMode.value === 'off'
+      ? 'off'
+      : sleepMode.value === 'end'
+        ? 'end'
+        : ([15, 30, 60].includes(sleepSelectedMinutes.value) ? (sleepSelectedMinutes.value as SleepTimerChoice) : 15)
+  const idx = order.indexOf(current)
+  setSleepTimer(order[(idx + 1) % order.length])
+}
+
+function extendSleepAndPlay(minutes = 10) {
+  clearSleepInterval()
+  sleepPaused.value = false
+  sleepMode.value = 'timer'
+  sleepSelectedMinutes.value = minutes
+  sleepRemainingSec.value = minutes * 60
+  flashHud(`已延长 ${minutes} 分钟后暂停`)
+  sleepInterval = window.setInterval(() => {
+    if (sleepRemainingSec.value <= 1) {
+      triggerSleepStop()
+    } else {
+      sleepRemainingSec.value -= 1
+    }
+  }, 1000)
+  const el = videoEl.value
+  if (el) {
+    if (el.ended) {
+      el.currentTime = 0
+      currentTime.value = 0
+    }
+    el.play().then(() => (paused.value = false)).catch(() => {})
+  }
+}
+
+function resumeFromSleep() {
+  sleepPaused.value = false
+  const el = videoEl.value
+  if (!el) return
+  if (el.ended) {
+    el.currentTime = 0
+    currentTime.value = 0
+  }
+  el.play().then(() => (paused.value = false)).catch(() => {})
 }
 
 // 移动端双击左右快进/快退
@@ -110,7 +261,105 @@ let activeWatchEpoch = 0
 let loadSeq = 0
 
 const videoId = computed(() => Number(route.params.id || 0))
-const nextVideo = computed<ShortVideo | null>(() => related.value[0] || null)
+const momentAccountLabel = computed(() =>
+  reelsSession.me.id > 0 ? reelsSession.me.username || `账号 #${reelsSession.me.id}` : '当前游客'
+)
+watch(
+  () => [reelsSession.me.id, videoId.value] as const,
+  ([uid, vid]) => {
+    syncMomentsContext(uid, vid)
+  },
+  { immediate: true }
+)
+
+function toggleQueuePanel() {
+  const next = !queueOpen.value
+  queueOpen.value = next
+  if (next && window.innerWidth <= 1080) momentOpen.value = false
+}
+
+function toggleMomentPanel() {
+  const next = !momentOpen.value
+  momentOpen.value = next
+  if (next && window.innerWidth <= 1080) queueOpen.value = false
+}
+
+function handleAddMoment(note: string) {
+  const sec = Math.max(0, Math.floor(videoEl.value?.currentTime ?? currentTime.value))
+  const added = addVideoMoment(sec, note)
+  if (!added) { if (momentsState.error) notify(momentsState.error, "error"); return }
+  const stamp = formatClock(added.sec)
+  flashHud(`已标记 ${stamp}`)
+  notify(
+    reelsSession.historyPaused
+      ? `已本机标记 ${stamp}（观看历史已暂停）`
+      : `已添加时间点书签 ${stamp}`,
+    'success'
+  )
+}
+
+function handleSeekMoment(sec: number) {
+  jumpToTimestamp(sec)
+  if (window.innerWidth <= 1080) momentOpen.value = false
+}
+
+function handleRemoveMoment(id: string) {
+  removeVideoMoment(id)
+  if(momentsState.error)return notify(momentsState.error, "error")
+  notify('已移除时间点书签', 'info')
+}
+
+function handleUpdateMoment(payload: { id: string; note: string }) {
+  const updated = updateVideoMomentNote(payload.id, payload.note)
+  if (!updated) {
+    if (momentsState.error) notify(momentsState.error, 'error')
+    return
+  }
+  notify('已更新书签备注', 'success')
+}
+
+function handleClearMoments() {
+  clearVideoMoments()
+  if(momentsState.error)return notify(momentsState.error, "error")
+  notify('已清空本视频时间点书签', 'info')
+}
+
+const queuedNext = computed<QueueVideoItem | null>(() =>
+  playQueueState.items.find((item) => item.id !== videoId.value) || null
+)
+const hasQueuedNext = computed(() => Boolean(queuedNext.value))
+const nextVideo = computed<ShortVideo | QueueVideoItem | null>(() => queuedNext.value || related.value[0] || null)
+
+function addRelatedToQueue(item: ShortVideo) {
+  const status = addToQueue(item)
+  if (status === 'added') {
+    notify(`已加入播放队列（共 ${playQueueState.items.length} 个）`, 'success')
+  } else {
+    notify('该视频已在播放队列中', 'info')
+  }
+}
+
+function handleRemoveFromQueue(id: number) {
+  removeFromQueue(id)
+  notify('已移出播放队列', 'info')
+}
+
+function handlePromoteQueue(id: number) {
+  promoteQueueItem(id)
+  notify('已设为队列下一条播放', 'success')
+}
+
+function handleClearQueue() {
+  clearQueue()
+  notify('已清空播放队列', 'info')
+}
+
+function playFromQueue(id: number) {
+  clearUpNextCountdown()
+  removeFromQueue(id)
+  queueOpen.value = false
+  router.push(`/watch/${id}`)
+}
 const progressPercent = computed(() => {
   if (!duration.value || duration.value <= 0) return 0
   return Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100))
@@ -120,13 +369,49 @@ const hoverClock = computed(() => {
   return formatClock(hoverRatio.value * duration.value)
 })
 
-watch(autoNext, (v) => {
-  try {
-    localStorage.setItem('reels_auto_next', v ? '1' : '0')
-  } catch {
-    // ignore
+function persistPlaybackPrefs() {
+  saveWatchPrefs({
+    speed: playbackRate.value,
+    autoNext: autoNext.value,
+    volume: volume.value,
+    muted: muted.value,
+    theater: theater.value,
+    loop: looping.value,
+    captionsOn: captionsOn.value
+  })
+}
+
+const hasCustomPrefs = computed(
+  () =>
+    playbackRate.value !== DEFAULT_WATCH_PREFS.speed ||
+    autoNext.value !== DEFAULT_WATCH_PREFS.autoNext ||
+    looping.value !== DEFAULT_WATCH_PREFS.loop ||
+    theater.value !== DEFAULT_WATCH_PREFS.theater
+)
+
+function resetPlaybackPrefs() {
+  playbackRate.value = DEFAULT_WATCH_PREFS.speed
+  autoNext.value = DEFAULT_WATCH_PREFS.autoNext
+  looping.value = DEFAULT_WATCH_PREFS.loop
+  theater.value = DEFAULT_WATCH_PREFS.theater
+  captionsOn.value = DEFAULT_WATCH_PREFS.captionsOn
+  if (videoEl.value) {
+    videoEl.value.playbackRate = playbackRate.value
+    const track = videoEl.value.textTracks[0]
+    if (track) track.mode = captionsOn.value ? 'showing' : 'hidden'
   }
-  if (!v) clearUpNextCountdown()
+  persistPlaybackPrefs()
+  flashHud('已恢复默认播放偏好')
+}
+
+function toggleAutoNext() {
+  autoNext.value = !autoNext.value
+  flashHud(autoNext.value ? '已开启自动连播' : '已关闭自动连播')
+}
+
+watch([autoNext, theater, looping, captionsOn], () => {
+  persistPlaybackPrefs()
+  if (!autoNext.value) clearUpNextCountdown()
 })
 
 function formatClock(sec: number): string {
@@ -165,11 +450,7 @@ function setSpeed(rate: number) {
   playbackRate.value = rate
   speedMenuOpen.value = false
   if (videoEl.value) videoEl.value.playbackRate = rate
-  try {
-    localStorage.setItem('reels_watch_speed', String(rate))
-  } catch {
-    // ignore
-  }
+  persistPlaybackPrefs()
   flashHud(`倍速 ${rate}x`)
 }
 
@@ -183,7 +464,8 @@ function stepSpeed(delta: number) {
 function seekBy(deltaSec: number) {
   const el = videoEl.value
   if (!el || !duration.value) return
-  const target = Math.max(0, Math.min(duration.value, el.currentTime + deltaSec))
+  const maxPos = deltaSec > 0 && duration.value > 1 ? duration.value - 0.25 : duration.value
+  const target = Math.max(0, Math.min(maxPos, el.currentTime + deltaSec))
   el.currentTime = target
   currentTime.value = target
   flashHud(deltaSec > 0 ? `快进 ${deltaSec} 秒` : `快退 ${Math.abs(deltaSec)} 秒`)
@@ -197,21 +479,37 @@ function setVolumeLevel(val: number) {
     videoEl.value.volume = clamped
     videoEl.value.muted = muted.value
   }
+  persistPlaybackPrefs()
 }
 
 function playNextEpisode() {
   clearUpNextCountdown()
   if (!nextVideo.value) return
-  router.push(`/watch/${nextVideo.value.id}`)
+  const targetId = nextVideo.value.id
+  if (isInQueue(targetId)) {
+    removeFromQueue(targetId)
+  }
+  queueOpen.value = false
+  router.push(`/watch/${targetId}`)
 }
 
 function replayCurrent() {
   clearUpNextCountdown()
+  sleepPaused.value = false
   const el = videoEl.value
   if (!el) return
   el.currentTime = 0
   currentTime.value = 0
   el.play().then(() => (paused.value = false)).catch(() => {})
+}
+
+function seekToEdge(edge: 'start' | 'end') {
+  const el = videoEl.value
+  if (!el || !duration.value) return
+  const target = edge === 'start' ? 0 : Math.max(0, duration.value - 0.5)
+  el.currentTime = target
+  currentTime.value = target
+  flashHud(edge === 'start' ? '回到开头' : '跳至结尾')
 }
 
 function shortcut(e: KeyboardEvent) {
@@ -226,19 +524,40 @@ function shortcut(e: KeyboardEvent) {
       e.preventDefault()
       return
     }
+    if (sleepMenuOpen.value) {
+      sleepMenuOpen.value = false
+      e.preventDefault()
+      return
+    }
+    if (queueOpen.value) {
+      queueOpen.value = false
+      e.preventDefault()
+      return
+    }
+    if (momentOpen.value) {
+      momentOpen.value = false
+      e.preventDefault()
+      return
+    }
     if (shareMenuOpen.value) {
       shareMenuOpen.value = false
       e.preventDefault()
       return
     }
+    if (reasonOpen.value) {
+      reasonOpen.value = false
+      e.preventDefault()
+      return
+    }
     if (upNextCountdown.value > 0) {
-      clearUpNextCountdown()
+      cancelUpNextCountdown()
       e.preventDefault()
       return
     }
   }
   if (
     !videoEl.value ||
+    privacyOpen.value ||
     e.ctrlKey ||
     e.altKey ||
     e.metaKey ||
@@ -260,6 +579,16 @@ function shortcut(e: KeyboardEvent) {
       playNextEpisode()
       e.preventDefault()
     }
+    return
+  }
+  if (e.shiftKey && e.key.toLowerCase() === 'z') {
+    if (sleepMode.value !== 'off') setSleepTimer('off')
+    e.preventDefault()
+    return
+  }
+  if (e.shiftKey && e.key.toLowerCase() === 'b') {
+    handleAddMoment('')
+    e.preventDefault()
     return
   }
   if (e.key === '>') {
@@ -313,6 +642,18 @@ function shortcut(e: KeyboardEvent) {
     case 's':
       stepSpeed(1)
       break
+    case 'z':
+      cycleSleepTimer()
+      break
+    case 'q':
+      toggleQueuePanel()
+      break
+    case 'b':
+      toggleMomentPanel()
+      break
+    case 'a':
+      toggleAutoNext()
+      break
     case 'arrowleft':
       seekBy(-5)
       break
@@ -349,13 +690,15 @@ async function loadWatchPage() {
   const seq = ++loadSeq
   clearUpNextCountdown()
   speedMenuOpen.value = false
+  sleepMenuOpen.value = false
+  sleepPaused.value = false
   loading.value = true
   errorMsg.value = ''
   videoError.value = false
+  sidebarWeb.value = null
   sidebarAd.value = null
   expanded.value = false
   captions.value = false
-  captionsOn.value = true
   currentTime.value = 0
   portrait.value = false
   resetWatchGate()
@@ -375,6 +718,7 @@ async function loadWatchPage() {
       return
     }
     video.value = found
+    removeFromQueue(found.id)
     reelsSession.deletedHistoryIds.delete(found.id)
     duration.value = found.durationSec || 10
     playedInQueue.add(id)
@@ -385,9 +729,7 @@ async function loadWatchPage() {
     loading.value = false
 
     reelsApi.recordView(id).catch(() => {})
-    requestReelsAd(800, found.category).then((ad) => {
-      if (seq === loadSeq && ad && ad.title) sidebarAd.value = ad
-    })
+    void showSidebar(seq,found.category)
   } catch (e: any) {
     if (seq !== loadSeq) return
     loading.value = false
@@ -439,25 +781,99 @@ function onTimeUpdate() {
   duration.value = el.duration || video.value?.durationSec || 10
 }
 
+function startUpNextCountdown(initial = 5) {
+  if (!nextVideo.value || (!hasQueuedNext.value && playedInQueue.has(nextVideo.value.id))) return
+  clearUpNextCountdown()
+  upNextCountdown.value = initial
+  countdownTimer = window.setInterval(() => {
+    if (upNextCountdown.value <= 1) {
+      playNextEpisode()
+    } else {
+      upNextCountdown.value -= 1
+    }
+  }, 1000)
+}
+
 function onVideoEnded() {
+  if (sleepMode.value === 'end') {
+    triggerSleepStop()
+    return
+  }
   if (looping.value) return
   paused.value = true
   flushWatchProgress(true)
-  if (autoNext.value && nextVideo.value && !playedInQueue.has(nextVideo.value.id)) {
-    clearUpNextCountdown()
-    upNextCountdown.value = 5
-    countdownTimer = window.setInterval(() => {
-      if (upNextCountdown.value <= 1) {
-        playNextEpisode()
-      } else {
-        upNextCountdown.value -= 1
+  if (
+    autoNext.value &&
+    !privacyOpen.value &&
+    nextVideo.value &&
+    (hasQueuedNext.value || !playedInQueue.has(nextVideo.value.id))
+  ) {
+    startUpNextCountdown(5)
+  }
+}
+
+function onPrivacyOpened() {
+  if (privacyOpen.value) return
+  privacyOpen.value = true
+  reasonOpen.value = false
+  speedMenuOpen.value = false
+  sleepMenuOpen.value = false
+  queueOpen.value = false
+  momentOpen.value = false
+  shareMenuOpen.value = false
+  const active = document.activeElement
+  returnFocusBeforePrivacy = active instanceof HTMLElement ? active : null
+  const el = videoEl.value
+  wasPlayingBeforePrivacy = Boolean(el && !el.paused && !el.ended && !videoError.value)
+  pausedCountdownByPrivacy = upNextCountdown.value > 0
+  if (pausedCountdownByPrivacy) clearUpNextCountdown()
+  if (wasPlayingBeforePrivacy && el) {
+    flushWatchProgress(true)
+    el.pause()
+    paused.value = true
+  }
+}
+
+function onPrivacyClosed() {
+  if (!privacyOpen.value) return
+  privacyOpen.value = false
+  const el = videoEl.value
+  const shouldResume = wasPlayingBeforePrivacy
+  const shouldResumeCountdown = pausedCountdownByPrivacy
+  const targetFocus = returnFocusBeforePrivacy
+  wasPlayingBeforePrivacy = false
+  pausedCountdownByPrivacy = false
+  returnFocusBeforePrivacy = null
+
+  if (shouldResume && el && document.visibilityState === 'visible' && !el.ended && !videoError.value) {
+    el.play().then(() => (paused.value = false)).catch(() => {})
+  }
+  if (
+    shouldResumeCountdown &&
+    autoNext.value &&
+    nextVideo.value &&
+    (hasQueuedNext.value || !playedInQueue.has(nextVideo.value.id))
+  ) {
+    startUpNextCountdown(5)
+  }
+  if (targetFocus && document.contains(targetFocus)) {
+    window.requestAnimationFrame(() => {
+      if (!privacyOpen.value && document.contains(targetFocus)) {
+        targetFocus.focus({ preventScroll: true })
       }
-    }, 1000)
+    })
+  }
+  // 隐私设置可能已更新，静默刷新侧栏广告与推荐原因状态
+  const v = video.value
+  if (v) {
+    const seq = loadSeq
+    void showSidebar(seq,v.category)
   }
 }
 
 function togglePlay() {
   clearUpNextCountdown()
+  sleepPaused.value = false
   const el = videoEl.value
   if (!el) return
   if (el.paused) {
@@ -471,6 +887,7 @@ function togglePlay() {
 
 function onVideoTap(e: MouseEvent) {
   speedMenuOpen.value = false
+  sleepMenuOpen.value = false
   const box = playerBoxEl.value
   if (!box) {
     togglePlay()
@@ -510,6 +927,7 @@ function toggleMute() {
     videoEl.value.volume = volume.value
     videoEl.value.muted = muted.value
   }
+  persistPlaybackPrefs()
   flashHud(muted.value ? '已静音' : `音量 ${Math.round(volume.value * 100)}%`)
 }
 
@@ -587,6 +1005,7 @@ function seekFromClientX(clientX: number) {
 
 function onProgressDown(e: PointerEvent) {
   clearUpNextCountdown()
+  sleepPaused.value = false
   draggingProgress.value = true
   ;(e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId)
   seekFromClientX(e.clientX)
@@ -747,13 +1166,22 @@ function onDocClick(e: MouseEvent) {
   if (speedMenuOpen.value && !target?.closest('.speed-picker')) {
     speedMenuOpen.value = false
   }
+  if (sleepMenuOpen.value && !target?.closest('.sleep-picker')) {
+    sleepMenuOpen.value = false
+  }
   if (shareMenuOpen.value && !target?.closest('.share-picker')) {
     shareMenuOpen.value = false
+  }
+  if (reasonOpen.value && !target?.closest('.reason-wrap')) {
+    reasonOpen.value = false
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', shortcut)
+  window.addEventListener('privacy-opened', onPrivacyOpened)
+  window.addEventListener('open-privacy', onPrivacyOpened)
+  window.addEventListener('privacy-closed', onPrivacyClosed)
   document.addEventListener('visibilitychange', onVisibilityChange)
   document.addEventListener('click', onDocClick)
   if (reelsSession.loaded) loadWatchPage()
@@ -771,10 +1199,14 @@ watch(
 
 onBeforeUnmount(() => {
   clearUpNextCountdown()
+  clearSleepInterval()
   window.clearTimeout(hudTimer)
   window.clearTimeout(singleTapTimer)
   window.clearTimeout(tapPulseTimer)
   window.removeEventListener('keydown', shortcut)
+  window.removeEventListener('privacy-opened', onPrivacyOpened)
+  window.removeEventListener('open-privacy', onPrivacyOpened)
+  window.removeEventListener('privacy-closed', onPrivacyClosed)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   document.removeEventListener('click', onDocClick)
   flushWatchProgress(true)
@@ -795,6 +1227,55 @@ onBeforeUnmount(() => {
       <div class="nav-right">
         <button
           type="button"
+          data-testid="moment-open"
+          :class="['btn btn-glass btn-sm moment-nav-btn', { active: momentOpen || momentsState.items.length > 0 }]"
+          :aria-expanded="momentOpen"
+          aria-label="时间点书签"
+          title="时间点书签 (B / Shift+B 快速标记)"
+          @click="toggleMomentPanel"
+        >
+          <ReelIcon name="bookmark" :size="14" />
+          <span>书签</span>
+          <span v-if="momentsState.items.length > 0" class="m-badge">{{ momentsState.items.length }}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="queue-open"
+          :class="['btn btn-glass btn-sm queue-nav-btn', { active: queueOpen || playQueueState.items.length > 0 }]"
+          :aria-expanded="queueOpen"
+          aria-label="播放队列"
+          title="播放队列 (Q)"
+          @click="toggleQueuePanel"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6h12M4 12h12M4 18h8" />
+            <path d="m17 15 4 2.5-4 2.5v-5Z" fill="currentColor" stroke="none" />
+          </svg>
+          <span>队列</span>
+          <span v-if="playQueueState.items.length > 0" class="q-badge">{{ playQueueState.items.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-glass btn-sm privacy-shortcut"
+          aria-label="隐私与推荐设置"
+          title="隐私与推荐设置"
+          @click="openPrivacyPanel"
+        >
+          <ReelIcon name="shield" :size="14" />
+          <span>隐私设置</span>
+        </button>
+        <button
+          type="button"
           class="btn btn-glass btn-sm kbd-btn"
           title="播放器快捷键 (?)"
           @click="kbdHelpOpen = !kbdHelpOpen"
@@ -802,9 +1283,9 @@ onBeforeUnmount(() => {
           <ReelIcon name="keyboard" :size="14" />
           <span>快捷键</span>
         </button>
-        <router-link v-if="video" :to="`/shorts?id=${video.id}`" class="btn btn-glass btn-sm">
+        <router-link v-if="video" :to="`/shorts?id=${video.id}`" class="btn btn-glass btn-sm" aria-label="沉浸竖屏" title="沉浸竖屏">
           <ReelIcon name="film" :size="14" />
-          <span>沉浸竖屏播放</span>
+          <span class="shorts-label">沉浸竖屏</span>
         </router-link>
       </div>
     </div>
@@ -830,9 +1311,9 @@ onBeforeUnmount(() => {
             :poster="video.posterUrl"
             class="watch-video"
             playsinline
-            :loop="looping"
+            :loop="looping && sleepMode !== 'end'"
             :muted="muted"
-            @play="paused = false; clearUpNextCountdown()"
+            @play="paused = false; sleepPaused = false; clearUpNextCountdown()"
             @pause="paused = true; clock.stop()"
             @enterpictureinpicture="inPip = true"
             @leavepictureinpicture="inPip = false; onVisibilityChange()"
@@ -871,18 +1352,56 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Video Error State -->
-          <div v-if="videoError" class="player-err">
+          <div v-if="videoError" class="player-err" role="alert">
             <ReelIcon name="alert" :size="24" />
-            <p>视频播放受阻，请点击重试</p>
-            <button type="button" class="btn btn-rose btn-sm" @click="videoError = false; videoEl?.load()">
-              重试
-            </button>
+            <p>视频播放受阻，可重试或切换下一条视频</p>
+            <div class="err-acts">
+              <button type="button" class="btn btn-rose btn-sm" @click="videoError = false; videoEl?.load()">
+                重新加载
+              </button>
+              <button v-if="nextVideo" type="button" class="btn btn-glass btn-sm" @click="playNextEpisode">
+                跳播下一集
+              </button>
+              <router-link to="/" class="btn btn-outline btn-sm">返回发现</router-link>
+            </div>
+          </div>
+
+          <!-- Sleep Timer Triggered Overlay -->
+          <div v-else-if="sleepPaused" class="upnext-overlay sleep-overlay" role="status" aria-live="polite">
+            <div class="upnext-card sleep-card">
+              <div class="sleep-card-head">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" />
+                </svg>
+                <strong>睡眠定时已暂停播放</strong>
+              </div>
+              <p class="sleep-card-desc">已为你停止播放与自动连播，晚安好梦。</p>
+              <div class="upnext-acts">
+                <button type="button" class="btn btn-rose btn-sm" @click="extendSleepAndPlay(10)">
+                  <span>延长 10 分钟</span>
+                </button>
+                <button type="button" class="btn btn-glass btn-sm" @click="resumeFromSleep">
+                  <ReelIcon name="play" :size="13" />
+                  <span>继续播放</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Auto-Next Continuous Playback Countdown Overlay -->
-          <div v-else-if="upNextCountdown > 0 && nextVideo" class="upnext-overlay">
+          <div
+            v-else-if="upNextCountdown > 0 && nextVideo"
+            data-testid="upnext-overlay"
+            class="upnext-overlay"
+            role="region"
+            aria-label="即将自动连播"
+            aria-live="polite"
+          >
             <div class="upnext-card">
-              <span class="upnext-kicker">即将自动连播 · {{ upNextCountdown }}s</span>
+              <span class="upnext-kicker">{{ hasQueuedNext ? '即将播放队列下一条' : '即将自动连播' }} · {{ upNextCountdown }}s</span>
+              <div class="upnext-bar" aria-hidden="true">
+                <span class="upnext-bar-fill" :style="{ width: `${Math.max(0, (upNextCountdown / UPNEXT_TOTAL_SEC) * 100)}%` }"></span>
+              </div>
               <div class="upnext-preview">
                 <div class="upnext-thumb">
                   <CoverImage :src="nextVideo.posterUrl" :alt="nextVideo.title" />
@@ -893,7 +1412,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="upnext-acts">
-                <button type="button" class="btn btn-rose btn-sm" @click="playNextEpisode">
+                <button type="button" data-testid="upnext-now" class="btn btn-rose btn-sm" @click="playNextEpisode">
                   <ReelIcon name="play" :size="13" />
                   <span>立即播放下一集</span>
                 </button>
@@ -901,7 +1420,7 @@ onBeforeUnmount(() => {
                   <ReelIcon name="refresh" :size="13" />
                   <span>重播当前</span>
                 </button>
-                <button type="button" class="btn btn-outline btn-sm" @click="clearUpNextCountdown">
+                <button type="button" data-testid="upnext-cancel" class="btn btn-outline btn-sm" @click="cancelUpNextCountdown">
                   取消
                 </button>
               </div>
@@ -930,6 +1449,10 @@ onBeforeUnmount(() => {
               :aria-valuemin="0"
               :aria-valuemax="Math.round(duration)"
               :aria-valuenow="Math.round(currentTime)"
+              @keydown.left.stop.prevent="seekBy(-5)"
+              @keydown.right.stop.prevent="seekBy(5)"
+              @keydown.home.stop.prevent="seekToEdge('start')"
+              @keydown.end.stop.prevent="seekToEdge('end')"
               @pointerdown="onProgressDown"
               @pointermove="onProgressMove"
               @pointerup="onProgressUp"
@@ -947,6 +1470,13 @@ onBeforeUnmount(() => {
                 <div class="p-fill" :style="{ width: progressPercent + '%' }">
                   <span class="p-dot"></span>
                 </div>
+                <span
+                  v-for="m in momentsState.items"
+                  :key="m.id"
+                  class="moment-pin"
+                  aria-hidden="true"
+                  :style="{ left: `${Math.min(99, Math.max(1, (m.sec / Math.max(1, duration)) * 100))}%` }"
+                ></span>
               </div>
             </div>
 
@@ -1013,7 +1543,7 @@ onBeforeUnmount(() => {
                     class="c-speed"
                     title="播放倍速 (S / < / >)"
                     :aria-expanded="speedMenuOpen"
-                    @click.stop="speedMenuOpen = !speedMenuOpen"
+                    @click.stop="sleepMenuOpen = false; speedMenuOpen = !speedMenuOpen"
                   >
                     {{ playbackRate }}x
                   </button>
@@ -1032,6 +1562,15 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                 </div>
+
+                <SleepTimerMenu
+                  :mode="sleepMode"
+                  :remaining-sec="sleepRemainingSec"
+                  :selected-minutes="sleepSelectedMinutes"
+                  :open="sleepMenuOpen"
+                  @toggle="speedMenuOpen = false; sleepMenuOpen = !sleepMenuOpen"
+                  @select="setSleepTimer"
+                />
 
                 <button
                   type="button"
@@ -1111,6 +1650,10 @@ onBeforeUnmount(() => {
                 <div><kbd>Shift+N</kbd><span>播放下一集</span></div>
                 <div><kbd>M</kbd> / <kbd>F</kbd> / <kbd>T</kbd><span>静音 / 全屏 / 影院</span></div>
                 <div><kbd>R</kbd> / <kbd>P</kbd><span>循环播放 / 画中画</span></div>
+                <div><kbd>Z</kbd> / <kbd>Shift+Z</kbd><span>睡眠定时 / 关闭</span></div>
+                <div><kbd>Q</kbd><span>打开 / 关闭播放队列</span></div>
+                <div><kbd>B</kbd> / <kbd>Shift+B</kbd><span>时间点书签 / 快速标记</span></div>
+                <div><kbd>A</kbd><span>自动连播开关</span></div>
                 <div><kbd>0</kbd> – <kbd>9</kbd><span>跳转进度 0%–90%</span></div>
               </div>
               <p class="kbd-tip">手机端双击画面左侧/右侧可快速快退或快进 5 秒。</p>
@@ -1118,14 +1661,106 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <!-- Quick Playback Utility & Preference Bar (mobile-friendly above the fold) -->
+        <div class="quick-play-bar" role="region" aria-label="快捷播放控制与偏好">
+          <div class="qpb-group">
+            <button
+              type="button"
+              data-testid="seek-back-10"
+              class="qpb-btn"
+              title="快退 10 秒 (J)"
+              aria-label="快退 10 秒"
+              @click="seekBy(-10)"
+            >
+              -10s
+            </button>
+            <button
+              type="button"
+              data-testid="seek-fwd-10"
+              class="qpb-btn"
+              title="快进 10 秒 (L)"
+              aria-label="快进 10 秒"
+              @click="seekBy(10)"
+            >
+              +10s
+            </button>
+            <button
+              type="button"
+              data-testid="autonext-toggle"
+              role="switch"
+              :aria-checked="autoNext"
+              :class="['qpb-switch', { on: autoNext }]"
+              title="连续播放开关 (A)"
+              @click="toggleAutoNext"
+            >
+              <span class="qpb-dot" aria-hidden="true"></span>
+              <span>自动连播：{{ autoNext ? '开' : '关' }}</span>
+            </button>
+          </div>
+          <div class="qpb-meta">
+            <span v-if="playbackRate !== 1" class="qpb-tag">{{ playbackRate }}x 倍速</span>
+            <span v-if="looping" class="qpb-tag">单集循环</span>
+            <button
+              v-if="hasCustomPrefs"
+              type="button"
+              data-testid="prefs-reset"
+              class="qpb-reset"
+              @click="resetPlaybackPrefs"
+            >
+              恢复默认
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="prefsStorageFallback"
+          data-testid="prefs-fallback-note"
+          class="prefs-fallback"
+          role="status"
+          aria-live="polite"
+        >
+          <ReelIcon name="alert" :size="14" />
+          <span>本机存储受限，当前倍速与连播偏好仅在本次浏览会话生效。</span>
+        </div>
+
         <!-- Video Info & Interactions -->
         <div class="info-card">
           <div class="meta-badges">
             <span class="cat-tag">{{ CAT_LABELS[video.category] || video.category }}</span>
-            <span v-if="video.reason" class="reason-pill">
-              <ReelIcon name="sparkles" :size="11" />
-              <span>{{ video.reason }}</span>
-            </span>
+            <div v-if="video.reason" class="reason-wrap">
+              <button
+                type="button"
+                class="reason-pill"
+                :aria-expanded="reasonOpen"
+                title="查看推荐原因与偏好设置"
+                @click.stop="reasonOpen = !reasonOpen"
+              >
+                <ReelIcon name="sparkles" :size="11" />
+                <span>{{ video.reason }}</span>
+              </button>
+              <div v-if="reasonOpen" class="reason-pop" role="region" aria-label="推荐原因说明">
+                <strong>推荐依据：{{ video.reason }}</strong>
+                <p>
+                  {{
+                    video.reason.includes('订阅')
+                      ? '你已订阅该创作者频道，系统优先展示其公开作品。'
+                      : video.reason.includes('兴趣')
+                        ? '依据你在本站的观看、点赞或收藏记录为你推荐，可在历史页或隐私设置随时关闭个性化。'
+                        : '当前按全站内容质量与时效推荐，未依赖个人隐私档案。'
+                  }}
+                </p>
+                <div class="rp-acts">
+                  <button type="button" class="btn btn-glass btn-sm" @click="reasonOpen = false; openPrivacyPanel()">
+                    <ReelIcon name="shield" :size="13" />
+                    <span>隐私与推荐设置</span>
+                  </button>
+                  <button type="button" class="btn btn-outline btn-sm" @click="reasonOpen = false; handleHide()">
+                    <ReelIcon name="eye-off" :size="13" />
+                    <span>减少此类推荐</span>
+                  </button>
+                </div>
+              </div>
+            </div>
             <span class="view-stat">{{ video.viewCount }} 次播放</span>
             <span v-if="video.createdAt" class="view-stat">· {{ video.createdAt.slice(0, 10) }}</span>
           </div>
@@ -1265,8 +1900,36 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
-      <!-- Right Sidebar: Up-Next Queue + Related Recommendations + Optional Ad -->
+      <!-- Right Sidebar: Moment Bookmarks + Play Queue + Up-Next Related Recommendations + Optional Ad -->
       <aside class="watch-side">
+        <MomentBookmarksPanel
+          :key="momentsState.accountKey + ':' + videoId"
+          :items="momentsState.items"
+          :open="momentOpen"
+          :current-time="currentTime"
+          :duration="duration"
+          :history-paused="reelsSession.historyPaused"
+          :account-label="momentAccountLabel"
+          @close="momentOpen = false"
+          @add="handleAddMoment"
+          @update="handleUpdateMoment"
+          @seek="handleSeekMoment"
+          @remove="handleRemoveMoment"
+          @clear="handleClearMoments"
+          @open-privacy="momentOpen = false; openPrivacyPanel()"
+        />
+
+        <PlayQueuePanel
+          :items="playQueueState.items"
+          :open="queueOpen"
+          @close="queueOpen = false"
+          @play="playFromQueue"
+          @promote="handlePromoteQueue"
+          @remove="handleRemoveFromQueue"
+          @clear="handleClearQueue"
+          @play-next="playNextEpisode"
+        />
+
         <div class="related-box">
           <div class="rel-head">
             <h3>接下来播放</h3>
@@ -1278,41 +1941,67 @@ onBeforeUnmount(() => {
 
           <div v-if="related.length === 0" class="rel-empty">暂无更多相关推荐</div>
           <div v-else class="rel-list">
-            <router-link
+            <div
               v-for="(item, idx) in related.slice(0, 3)"
               :key="item.id"
-              :to="`/watch/${item.id}`"
-              :class="['rel-item', { 'is-next': idx === 0 }]"
+              :class="['rel-card-row', { 'is-next': idx === 0 && !hasQueuedNext }]"
             >
+              <router-link :to="`/watch/${item.id}`" class="rel-item">
+                <div class="rel-thumb">
+                  <CoverImage :src="item.posterUrl" :alt="item.title" />
+                  <span v-if="idx === 0 && !hasQueuedNext" class="next-badge">下一集</span>
+                  <span class="rel-dur">{{ formatClock(item.durationSec) }}</span>
+                </div>
+                <div class="rel-meta">
+                  <div class="rel-title">{{ item.title }}</div>
+                  <div class="rel-creator">{{ item.creatorName }}</div>
+                  <span v-if="item.reason" class="rel-reason">{{ item.reason }}</span>
+                </div>
+              </router-link>
+              <button
+                type="button"
+                data-testid="queue-add"
+                :class="['q-add-btn', { added: isInQueue(item.id) }]"
+                :aria-pressed="isInQueue(item.id)"
+                :aria-label="isInQueue(item.id) ? `已在播放队列：${item.title}` : `加入播放队列：${item.title}`"
+                :title="isInQueue(item.id) ? '已在播放队列' : '加入播放队列'"
+                @click="addRelatedToQueue(item)"
+              >
+                <ReelIcon :name="isInQueue(item.id) ? 'check' : 'plus'" :size="14" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="sidebarWeb" class="adpulse-ad" data-slot="REELS_CARD" :data-site="sidebarWeb.site" :data-category="sidebarWeb.category"></div>
+        <div v-else-if="sidebarAd" class="side-ad-wrap">
+          <ReelAdCard :ad="sidebarAd" :active="true" :compact="true" @skip="sidebarAd = null" />
+        </div>
+
+        <div v-if="related.length > 3" class="rel-list">
+          <div v-for="item in related.slice(3)" :key="item.id" class="rel-card-row">
+            <router-link :to="'/watch/' + item.id" class="rel-item">
               <div class="rel-thumb">
                 <CoverImage :src="item.posterUrl" :alt="item.title" />
-                <span v-if="idx === 0" class="next-badge">下一集</span>
                 <span class="rel-dur">{{ formatClock(item.durationSec) }}</span>
               </div>
               <div class="rel-meta">
                 <div class="rel-title">{{ item.title }}</div>
                 <div class="rel-creator">{{ item.creatorName }}</div>
-                <span v-if="item.reason" class="rel-reason">{{ item.reason }}</span>
               </div>
             </router-link>
+            <button
+              type="button"
+              data-testid="queue-add"
+              :class="['q-add-btn', { added: isInQueue(item.id) }]"
+              :aria-pressed="isInQueue(item.id)"
+              :aria-label="isInQueue(item.id) ? `已在播放队列：${item.title}` : `加入播放队列：${item.title}`"
+              :title="isInQueue(item.id) ? '已在播放队列' : '加入播放队列'"
+              @click="addRelatedToQueue(item)"
+            >
+              <ReelIcon :name="isInQueue(item.id) ? 'check' : 'plus'" :size="14" />
+            </button>
           </div>
-        </div>
-
-        <div v-if="sidebarAd" class="side-ad-wrap">
-          <ReelAdCard :ad="sidebarAd" :active="true" :compact="true" @skip="sidebarAd = null" />
-        </div>
-
-        <div v-if="related.length > 3" class="rel-list">
-          <router-link v-for="item in related.slice(3)" :key="item.id" :to="'/watch/' + item.id" class="rel-item">
-            <div class="rel-thumb">
-              <CoverImage :src="item.posterUrl" :alt="item.title" />
-              <span class="rel-dur">{{ formatClock(item.durationSec) }}</span>
-            </div>
-            <div class="rel-meta">
-              <div class="rel-title">{{ item.title }}</div>
-              <div class="rel-creator">{{ item.creatorName }}</div>
-            </div>
-          </router-link>
         </div>
       </aside>
     </div>
@@ -1339,6 +2028,47 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.queue-nav-btn.active {
+  border-color: rgba(250, 64, 89, 0.45);
+  background: rgba(250, 64, 89, 0.16);
+  color: #ffd5dc;
+}
+.moment-nav-btn.active {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: rgba(45, 212, 191, 0.16);
+  color: #99f6e4;
+}
+.q-badge,
+.m-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--rose);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+.m-badge {
+  background: #0d9488;
+}
+.moment-pin {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #5eead4;
+  box-shadow: 0 0 0 1.5px rgba(8, 9, 14, 0.9);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .state-card {
@@ -1477,6 +2207,109 @@ onBeforeUnmount(() => {
   font-weight: 700;
   color: #ff8896;
 }
+.upnext-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.upnext-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--rose);
+  transition: width 0.9s linear;
+}
+.err-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.quick-play-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+}
+.qpb-group,
+.qpb-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.qpb-btn,
+.qpb-switch,
+.qpb-reset {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e4e6ed;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.qpb-btn:hover,
+.qpb-switch:hover,
+.qpb-reset:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.qpb-switch.on {
+  border-color: rgba(250, 64, 89, 0.45);
+  background: rgba(250, 64, 89, 0.16);
+  color: #ffd5dc;
+}
+.qpb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #71717a;
+}
+.qpb-switch.on .qpb-dot {
+  background: var(--rose);
+}
+.qpb-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.14);
+  color: #5eead4;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.qpb-reset {
+  background: transparent;
+  color: var(--text-2);
+}
+.qpb-btn:focus-visible,
+.qpb-switch:focus-visible,
+.qpb-reset:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
+}
+.prefs-fallback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fde68a;
+  font-size: 12px;
+}
 .upnext-preview {
   display: grid;
   grid-template-columns: 120px 1fr;
@@ -1562,6 +2395,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .p-track {
+  position: relative;
   height: 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.24);
@@ -1799,6 +2633,31 @@ onBeforeUnmount(() => {
   background: rgba(250, 64, 89, 0.15);
 }
 
+/* Sleep Timer Paused Overlay */
+.sleep-card {
+  max-width: 360px;
+}
+.sleep-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #ffd5dc;
+  font-size: 15px;
+}
+.sleep-card-desc {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.c-btn:focus-visible,
+.c-speed:focus-visible,
+.p-scrub:focus-visible,
+.act-chip:focus-visible,
+.kbd-close:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
+}
+
 /* Keyboard Shortcuts Overlay */
 .watch-kbd-overlay {
   position: absolute;
@@ -1886,16 +2745,54 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: #f4f4f6;
 }
+.reason-wrap {
+  position: relative;
+}
 .reason-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(45, 212, 191, 0.32);
   background: rgba(45, 212, 191, 0.14);
   color: var(--cyan);
   font-size: 11.5px;
   font-weight: 600;
+  cursor: pointer;
+}
+.reason-pill:hover {
+  background: rgba(45, 212, 191, 0.24);
+  color: #ffffff;
+}
+.reason-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  width: min(320px, 84vw);
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: #171820;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.52);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.reason-pop strong {
+  font-size: 13px;
+  color: #fff;
+}
+.reason-pop p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.rp-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .view-stat {
   font-size: 12.5px;
@@ -2107,20 +3004,58 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
 }
+.rel-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: background-color 0.15s, border-color 0.15s;
+  min-width: 0;
+}
+.rel-card-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.rel-card-row.is-next {
+  background: rgba(250, 64, 89, 0.08);
+  border-color: rgba(250, 64, 89, 0.25);
+}
 .rel-item {
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: 42% minmax(0, 1fr);
   gap: 11px;
-  padding: 5px;
-  border-radius: 10px;
-  transition: background-color 0.15s;
 }
-.rel-item:hover {
+.q-add-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.05);
+  color: #d4d4dc;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
-.rel-item.is-next {
-  background: rgba(250, 64, 89, 0.08);
-  border: 1px solid rgba(250, 64, 89, 0.25);
+.q-add-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.q-add-btn.added {
+  background: rgba(250, 64, 89, 0.18);
+  border-color: rgba(250, 64, 89, 0.45);
+  color: #ffd5dc;
+}
+.q-add-btn:focus-visible,
+.queue-nav-btn:focus-visible,
+.moment-nav-btn:focus-visible,
+.rel-item:focus-visible {
+  outline: 2px solid #ff8896;
+  outline-offset: 2px;
 }
 .rel-thumb {
   position: relative;
@@ -2186,10 +3121,15 @@ onBeforeUnmount(() => {
   .watch-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+  .rel-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 @media (max-width: 900px) {
   .watch-page {
-    padding: 12px 14px 28px;
+    padding: 12px 14px 84px;
   }
   .watch-title {
     font-size: 18px;
@@ -2201,6 +3141,26 @@ onBeforeUnmount(() => {
 @media (max-width: 640px) {
   .watch-page {
     gap: 12px;
+  }
+  .watch-nav {
+    gap: 6px;
+  }
+  .nav-right {
+    gap: 5px;
+  }
+  .watch-nav .btn-sm {
+    padding: 6px 9px;
+    gap: 4px;
+  }
+  .privacy-shortcut span {
+    display: none;
+  }
+  .privacy-shortcut {
+    min-width: 34px;
+    padding: 6px;
+  }
+  .rel-list {
+    grid-template-columns: minmax(0, 1fr);
   }
   .kbd-btn,
   .vol-slider,
@@ -2247,12 +3207,16 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .player-box:not(:fullscreen){box-sizing:content-box;width:calc(100% - 2px);padding-bottom:74px}
-.player-box:not(:fullscreen) .player-controls{padding:6px 13px 10px;background:#14151c}
+.player-box:not(:fullscreen) .player-controls{padding:6px 13px 10px;background:#14151c;user-select:none;-webkit-user-select:none}
+.player-box .p-scrub{touch-action:none}
 .player-box:not(:fullscreen) .center-play{margin-top:-37px}
 @media(max-width:460px){
+ .watch-nav .btn-sm{padding:5px 8px;font-size:11.5px;gap:4px}
+ .shorts-label{display:none}
  .player-box:not(:fullscreen) .player-controls{padding:5px 8px 10px}
  .ctrl-row{gap:3px}.ctrl-left,.ctrl-right{gap:3px}
- .c-time{font-size:10px;white-space:nowrap}.c-speed{padding:0 6px}
+ .c-btn{width:30px;height:30px}
+ .c-time{font-size:10px;white-space:nowrap}.c-speed{height:30px;padding:0 6px;font-size:11px}
 }
 @media(max-width:365px){.ctrl-left a[aria-label="播放下一条"]{display:none}}
 </style>

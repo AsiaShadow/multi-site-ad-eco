@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onBeforeUnmount, onMounted } from 'vue'
+import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
 import { api, CATEGORY_LABELS, type Product } from '../api/client'
 import Icon from './Icon.vue'
 import {
@@ -62,6 +62,23 @@ const selectedProducts=computed(()=>compareStore.products.map(p=>{
  originalPrice:p.originalPrice+opt.extra,originalPriceCents:p.originalPriceCents+100*opt.extra,
  stock:Math.min(p.stock,opt.stock),subtitle:opt.label}
 }))
+const budget = ref('')
+const baseline = ref(0)
+const ceiling = computed(() => /^\d{1,8}(?:\.\d{1,2})?$/.test(budget.value.trim())
+  ? Math.round(Number(budget.value) * 100) : null)
+const inStock = (p:Product) => p.status === 'ON_SALE' && p.stock > 0
+const within = computed(() => selectedProducts.value.filter(p => inStock(p) && ceiling.value != null && p.priceCents <= ceiling.value))
+const anchor = computed(() => selectedProducts.value.find(p => p.id === baseline.value && inStock(p)))
+function difference(p:Product) {
+  if (!inStock(p)) return '暂不可购'
+  if (anchor.value) {
+    const delta=p.priceCents-anchor.value.priceCents
+    return delta===0 ? '与基准同价' : (delta>0?'贵 ':'省 ')+'¥'+(Math.abs(delta)/100).toLocaleString('zh-CN')
+  }
+  return '设为基准'
+}
+watch(()=>compareStore.accountId,()=>{ choice.value={};budget.value='';baseline.value=0 })
+watch(anchor,p=>{if (!p) baseline.value=0})
 const range=computed(()=>{
  const prices=selectedProducts.value.filter(p=>p.status==='ON_SALE'&&p.stock>0).map(p=>p.priceCents)
  return prices.length>=2?(Math.max(...prices)-Math.min(...prices))/100:0
@@ -253,6 +270,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
       </div>
 
       <div v-else class="cmp-body">
+        <div class="budget-tools">
+          <label>单件预算 <span>¥</span><input aria-label="单件预算" inputmode="decimal" maxlength="11" placeholder="不限" v-model="budget" :aria-invalid="!!budget && ceiling===null"></label>
+          <span role="status">{{ !budget ? '选一件作基准，查看差价' : ceiling===null ? '请输入金额，最多两位小数' : within.length+' 件可购且在预算内' }}</span>
+          <button v-if="budget || anchor" @click="budget='';baseline=0">重置</button>
+        </div>
         <div class="cmp-scroll">
           <table class="cmp-table" :style="{'--cols':selectedProducts.length}">
             <thead>
@@ -279,6 +301,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
                     <select v-if="variants(p).length" class="variant-choice" :aria-label="p.title+' 规格'" :value="choice[p.id]||0" @change="choice[p.id]=Number(($event.target as HTMLSelectElement).value)">
                       <option v-for="(o,i) in variants(p)" :key="o.label" :value="i" :disabled="!o.stock">{{o.label}} · ¥{{(compareStore.products.find(x=>x.id===p.id)?.price||0)+o.extra}}</option>
                     </select><div v-else class="p-sub">{{p.subtitle}}</div>
+                    <div class="price-guide">
+                      <strong>¥{{p.price.toLocaleString('zh-CN')}}</strong>
+                      <small v-if="ceiling!==null && inStock(p)" :class="{over:p.priceCents>ceiling}">{{p.priceCents>ceiling?'超 ¥'+((p.priceCents-ceiling)/100).toLocaleString('zh-CN'):'预算内'}}</small>
+                      <button :aria-pressed="anchor?.id===p.id" :disabled="!inStock(p)" :aria-label="'以'+p.title+'为基准'" @click="baseline=baseline===p.id?0:p.id">
+                        {{ anchor?.id===p.id ? '✓ 当前基准' : difference(p) }}
+                      </button>
+                    </div>
                     <div class="p-acts">
                       <button
                         type="button"
@@ -340,6 +369,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 </template>
 
 <style scoped>
+.budget-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;background:#f8f7f4;color:var(--ink-2);font-size:13px}
+.budget-tools label{display:flex;align-items:center;gap:5px}
+.budget-tools input{width:96px;padding:7px 8px;font-size:14px;background:white;border:1px solid var(--border-strong);border-radius:8px}
+.budget-tools button,.price-guide button{border:1px solid var(--border);border-radius:8px;cursor:pointer;background:white;padding:7px 9px;color:var(--ink);font:inherit}
+.budget-tools button{margin-left:auto}
+.price-guide{display:flex;align-items:center;justify-content:center;gap:4px 8px;flex-wrap:wrap;font-size:12px;width:100%}
+.price-guide strong{font-size:16px;color:var(--accent)}
+.price-guide small{color:var(--emerald);font-size:12px}
+.price-guide small.over{color:var(--accent)}
+.price-guide button{width:100%;max-width:210px}
+.price-guide button[aria-pressed=true]{background:var(--ink);color:white}
+.price-guide button:disabled{cursor:default;opacity:.6}
+@media(max-width:720px){.budget-tools{padding:8px 12px;gap:8px;font-size:12px}.budget-tools input{width:74px}.price-guide button{padding:8px 3px}.head-left p{display:none}.compare-panel{min-width:0}.cmp-mask{grid-template-columns:minmax(0,1fr)}}
 .cmp-mask {
   position: fixed;
   inset: 0;
@@ -420,7 +462,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 .cmp-state h3 { color: var(--ink); font-size: 16px; }
 .cmp-state p { font-size: 13px; color: var(--ink-3); }
 
-.cmp-body { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.cmp-body { min-height:0; flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .cmp-scroll { overflow: auto; flex: 1; }
 
 .cmp-table {

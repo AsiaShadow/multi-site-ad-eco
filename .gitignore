@@ -7,27 +7,28 @@
 *.log
 .env
 test-results/
+# Windows role instances and their one-time handoff files.
+**/AdEco-runtime/
+**/AdEco-cache/
+**/*.join.json
+**/site.pfx
+**/专用部署包-*/
+**/paired-install.json
+**/private/state.json
+**/private/transfer/
+**/private/login.txt
+**/private/run/
+**/private/data/
+**/private/init-*/
+**/private/bootstrap.sql
+**/private/control.lock
 
-# Local databases, generated secrets and exported builds
-private.json
-qa-keys.json
-runtime.properties
-bootstrap.sql
-*.key
-*.p12
-*.jks
-*.pem
+# Local releases, credentials and server state
+releases/
 .env.*
-!.env.example
-*.war
-*.class
-*.tsbuildinfo
-*.zip
-/releases/
-coverage/
-playwright-report/
-.vscode/
-.DS_Store
-Thumbs.db
-~$*
-*答辩*
+*.key
+*.pem
+*.pfx
+*.p12
+**/WEB-INF/runtime.properties
+**/private/

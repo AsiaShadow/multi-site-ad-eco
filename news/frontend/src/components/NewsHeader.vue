@@ -102,6 +102,11 @@ async function logout() {
         </form>
 
         <div class="actions">
+          <router-link to="/contribute" aria-label="投稿创作" class="btn btn-outline btn-sm">
+            <NewsIcon name="edit" :size="13" />
+            <span class="hide-sm">投稿</span>
+          </router-link>
+
           <router-link to="/history" aria-label="阅读历史" class="btn btn-outline btn-sm">
             <NewsIcon name="clock" :size="13" />
             <span class="hide-sm">阅读历史</span>
@@ -123,7 +128,12 @@ async function logout() {
                   <strong>{{ newsSession.me.username }}</strong>
                   <span class="dd-role">{{newsSession.me.role==='EDITOR'?'编辑':'读者'}}</span>
                 </div>
-                <router-link v-if="newsSession.me.role==='EDITOR'" to="/editor" class="dd-item">稿件管理</router-link>
+                <router-link to="/contribute" class="dd-item" @click="menuOpen = false">
+                  <NewsIcon name="edit" :size="14" /> 投稿工作台
+                </router-link>
+                <router-link v-if="newsSession.me.role==='EDITOR'" to="/editor" class="dd-item" @click="menuOpen = false">
+                  <NewsIcon name="shield" :size="14" /> 稿件管理
+                </router-link>
                 <router-link to="/history" class="dd-item" @click="menuOpen = false">
                   <NewsIcon name="clock" :size="14" /> 阅读历史
                 </router-link>

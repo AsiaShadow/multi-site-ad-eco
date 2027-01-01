@@ -711,12 +711,12 @@ nav button:not(.active) em {
   color: #1f1404;
 }
 
-nav a:hover, nav button:hover, .exit:hover {
+nav a:hover, nav button:hover:not(:disabled), .exit:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.07);
   color: #ffffff;
 }
 
-nav button.active {
+nav button.active, nav button.active:hover:not(:disabled) {
   color: #ffffff;
   background: var(--blue);
   font-weight: 600;
@@ -1369,9 +1369,10 @@ progress::-webkit-progress-value {
 }
 
 .dialog {
-  width: min(540px, 94vw);
+  width: min(620px, 94vw);
   max-height: 90dvh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   animation: appear 0.16s ease-out;
@@ -1514,6 +1515,17 @@ input::file-selector-button:hover {
   width: 84px;
   height: 124px;
   border-color: rgba(255, 255, 255, 0.16);
+}
+
+.preview.banner {
+  background: linear-gradient(120deg, #f8fbff 0%, #eef4ff 100%);
+  border-color: var(--blue-border);
+  padding: 10px 14px;
+}
+
+.preview.banner img {
+  width: 72px;
+  height: 54px;
 }
 
 .eventRow {
@@ -1811,10 +1823,24 @@ pre {
     max-width: 120px;
   }
   .overlay, .center {
-    padding: 12px;
+    padding: 10px;
+  }
+  .dialog {
+    max-height: calc(100dvh - 20px);
+    border-radius: 14px;
+  }
+  .dialog .tabtitle {
+    padding: 13px 16px;
   }
   .body {
-    padding: 14px 16px 20px;
+    padding: 14px 14px 20px;
+  }
+  .preview {
+    padding: 11px;
+    gap: 10px;
+  }
+  .preview.news img {
+    width: 96px;
   }
   .pair {
     grid-template-columns: 1fr;

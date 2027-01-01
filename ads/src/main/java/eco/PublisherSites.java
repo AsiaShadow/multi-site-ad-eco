@@ -79,6 +79,7 @@ final class PublisherSites {
             d.update("INSERT INTO claimed_origins(origin,site) VALUES(?,?)",source,site);
             d.update("INSERT INTO members(site,name,kind,media_type,creative_format,publisher_site,owner_id) VALUES(?,?,'PUBLISHER',?,?,?,?)",site,row.get("name"),row.get("media_type"),row.get("creative_format"),parent,parent==null?row.get("uid"):null);
             d.update("INSERT INTO partners(site,kind,origin,key_hash) VALUES(?,'PUBLISHER',?,?)",site,source,digest(token()));
+            SitePolicy.enroll(d,site);
             d.update("INSERT INTO slots(site,code,label) VALUES(?,?,?)",site,site.toUpperCase(Locale.ROOT)+"_FEED","信息流");
         }else{
             check(status.equals("REJECTED"),"无效决定");

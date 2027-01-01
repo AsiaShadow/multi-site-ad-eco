@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { CHANNEL_LABELS as labels, newsApi, type Article } from '../api/client'
+import { getLatestResumeMemory, getReadMemoryMap } from '../api/readMemory'
 import AdSlotCard from '../components/AdSlotCard.vue'
 import NewsIcon from '../components/NewsIcon.vue'
 import FollowButton from '../components/FollowButton.vue'
@@ -20,11 +21,31 @@ const day=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'l
 const lead=computed(()=>features.value[index.value]||articles.value[0])
 const popular=computed(()=>hot.value.filter(a=>a.id!==lead.value?.id).slice(0,5))
 const topics=computed(()=>[...new Set(hot.value.map(a=>a.tagList[0]).filter(Boolean))].slice(0,6))
-const resume=computed(()=>session.recentHistory.find(h=>h.available&&h.position>5&&h.position<96))
+const localProgressMap=computed(()=>session.historyPaused?{}:getReadMemoryMap(session.me.id))
+const resume=computed(()=>{
+ if(session.historyPaused)return null
+ const server=session.recentHistory.find(h=>h.available&&h.position>5&&h.position<96)
+ if(server)return {id:server.id,title:server.title,position:server.position}
+ const local=getLatestResumeMemory(session.me.id)
+ return local?{id:local.id,title:local.title,position:local.pct}:null
+})
+function articleProgress(id:number):number{
+ if(session.historyPaused)return 0
+ const srv=session.recentHistory.find(h=>h.id===id&&h.available)?.position||0
+ const loc=localProgressMap.value[id]?.pct||0
+ return Math.max(srv,loc)
+}
 const heading=computed(()=>following.value?'我的关注':query.value?'“'+query.value+'” 的搜索结果':topic.value?'# '+topic.value:home.value?'最新报道':labels[channel.value])
 const desks=computed(()=>['赛道实验室','听感研究所','街角暗房','山野备忘录'].map((title,i)=>({
  title,number:'0'+(i+1),size:articles.value.filter(a=>a.tagList.includes(title)).length
 })).filter(x=>x.size))
+const digest=ref<HTMLDialogElement>(),story=ref(0)
+const briefing=computed(()=>Array.from(new Map([...features.value,...hot.value,...articles.value].map(a=>[a.id,a])).values()).slice(0,8))
+function turn(delta:number){
+ const n=briefing.value.length
+ if(n)story.value=(story.value+n+delta)%n
+}
+watch(()=>route.fullPath,()=>digest.value?.close())
 const unread=ref(false)
 const personal=computed(()=>session.me.id>0 && session.historyPersonalized)
 const forYou=computed(()=>personal.value&&route.query.sort==='personal')
@@ -87,9 +108,25 @@ async function collect(id:number){
  <template v-else>
  <div class="datebar">
   <span class="date">{{day}}</span>
+  <button class="brief-open" v-if="home&&briefing.length" @click="story=0;digest?.showModal()"><NewsIcon name="clock" :size="14"/>要闻速览</button>
   <div class="topics"><b>热门话题</b><router-link v-for="t in topics" :key="t" :to="{path:'/',query:{topic:t}}"># {{t}}</router-link></div>
   <router-link v-if="session.me.role==='EDITOR'" class="desk" to="/editor">稿件管理 <NewsIcon name="arrow-right"/></router-link>
+  <router-link v-else class="desk" to="/contribute">投稿创作 <NewsIcon name="arrow-right"/></router-link>
  </div>
+ <dialog class="digest" aria-label="要闻速览" ref="digest" @keydown.left.prevent="turn(-1)" @keydown.right.prevent="turn(1)" @click.self="digest?.close()">
+   <div v-if="home&&briefing.length" class="brief-wrap">
+    <header><strong>潮汐 · 要闻速览</strong><span>{{story+1}} / {{briefing.length}}</span><button aria-label="关闭速览" @click="digest?.close()">×</button></header>
+    <div class="brief-steps"><i v-for="(a,i) in briefing" :key="a.id" :class="{done:i<=story}"/></div>
+    <article v-for="a in [briefing[story]]" :key="a.id" aria-live="polite">
+     <img :src="a.coverImage" alt=""/>
+     <small>{{labels[a.channel]}}　·　{{stamp(a)}}　·　全文 {{a.readMinutes}} 分钟</small>
+     <h2>{{a.title}}</h2><p>{{a.summary}}</p>
+    </article>
+    <footer><button aria-label="上一条要闻" @click="turn(-1)">←</button><button aria-label="下一条要闻" @click="turn(1)">→</button>
+      <router-link :to="'/article/'+briefing[story].id" @click="digest?.close()">阅读全文 <NewsIcon name="arrow-right"/></router-link>
+    </footer>
+   </div>
+ </dialog>
  <section class="cover" v-if="home&&lead">
   <div class="spot" @keydown.left.prevent="advance(-1)" @keydown.right.prevent="advance(1)">
     <div class="photo">
@@ -118,6 +155,11 @@ async function collect(id:number){
     <i>{{d.number}}</i><div><strong>{{d.title}}</strong><small>图解专题 · {{d.size}} 篇</small></div><NewsIcon name="arrow-right"/>
    </router-link>
  </nav>
+ <router-link v-if="resume&&!session.historyPaused" :to="'/article/'+resume.id+'?pos='+resume.position" class="resume resume-mobile">
+   <span>继续阅读 · 上次读到 {{resume.position}}% <NewsIcon name="arrow-right" :size="14"/></span>
+   <strong>{{resume.title}}</strong>
+   <i :style="{width:resume.position+'%'}"></i>
+ </router-link>
  <div class="columns">
   <section class="stream">
    <div class="section-title">
@@ -143,10 +185,14 @@ async function collect(id:number){
    </div>
    <template v-for="(a,i) in list.slice(0,more)" :key="a.id">
     <article class="feed-card">
-     <router-link class="thumb" :to="'/article/'+a.id"><img :src="a.coverImage" :alt="a.title" loading="lazy"/></router-link>
+     <router-link class="thumb" :to="articleProgress(a.id)>5&&articleProgress(a.id)<96?'/article/'+a.id+'?pos='+articleProgress(a.id):'/article/'+a.id">
+      <img :src="a.coverImage" :alt="a.title" loading="lazy"/>
+      <span v-if="articleProgress(a.id)>5&&articleProgress(a.id)<96" class="thumb-prog-badge">读到 {{articleProgress(a.id)}}%</span>
+      <i v-if="articleProgress(a.id)>5" class="thumb-prog-bar" :style="{width:Math.min(100,articleProgress(a.id))+'%'}"></i>
+     </router-link>
      <div class="copy">
       <div class="by"><router-link :to="'/?channel='+a.channel">{{labels[a.channel]}}</router-link><span>{{a.author}}</span><span>{{stamp(a)}}</span></div>
-      <h3><router-link :to="'/article/'+a.id">{{a.title}}</router-link></h3>
+      <h3><router-link :to="articleProgress(a.id)>5&&articleProgress(a.id)<96?'/article/'+a.id+'?pos='+articleProgress(a.id):'/article/'+a.id">{{a.title}}</router-link></h3>
       <p>{{a.summary}}</p>
       <div class="meta"><span>{{a.readMinutes}} 分钟阅读　·　{{count(a.viewCount)}} 阅读</span>
        <button class="save" :disabled="pending.includes(a.id)" :aria-pressed="bookmarks.includes(a.id)" :aria-label="bookmarks.includes(a.id)?'取消收藏':'收藏报道'" @click="collect(a.id)"><NewsIcon :name="bookmarks.includes(a.id)?'bookmark-fill':'bookmark'" :size="18"/></button>
@@ -213,7 +259,11 @@ h2:before{content:'';width:5px;height:20px;flex:none;background:var(--crimson)}
 .rank:nth-child(-n+4) i{color:var(--crimson)}
 .sort{display:flex;gap:16px;white-space:nowrap;font-size:14px}.chosen{font-weight:bold;color:var(--crimson)}
 .feed-card{display:grid;grid-template-columns:minmax(160px,29%) minmax(0,1fr);gap:22px;padding:24px 0;border-bottom:1px solid var(--rule)}
-.thumb{overflow:hidden;border-radius:8px;aspect-ratio:1.44}
+.thumb{position:relative;overflow:hidden;border-radius:8px;aspect-ratio:1.44}
+.thumb-prog-badge{position:absolute;left:7px;bottom:8px;z-index:2;padding:2px 7px;border-radius:5px;background:rgba(19,21,27,.82);color:#fff;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.thumb-prog-bar{position:absolute;left:0;bottom:0;z-index:2;height:3px;background:var(--crimson)}
+.resume-mobile{display:none}
+.news a:focus-visible,.news button:focus-visible{outline:2px solid var(--crimson);outline-offset:2px}
 .copy{display:flex;flex-direction:column;min-width:0}
 .copy h3{font-size:20px;line-height:1.5;margin:7px 0}
 .copy p{font-size:14px;line-height:1.65}
@@ -228,7 +278,7 @@ h2:before{content:'';width:5px;height:20px;flex:none;background:var(--crimson)}
 .picks{gap:14px;flex-wrap:wrap}.picks>div{gap:10px;font-size:14px;padding:16px 0 0}
 .empty{min-height:240px;display:grid;align-content:center;justify-items:center;text-align:center;gap:20px;color:var(--muted)}
 @media(max-width:1080px){.rank{gap:7px;padding:13px 0}.rank h3{font-size:15px}.photo{aspect-ratio:1.72}.copy p{display:none}.thumb{aspect-ratio:1.35}.copy h3{font-size:18px}}
-@media(max-width:860px){.cover,.columns{grid-template-columns:minmax(0,1fr)}.photo{aspect-ratio:1.95}.popular{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}.popular .section-title{grid-column:1/-1}.rank:last-child{display:none}.cover{margin-bottom:25px}.datebar{gap:12px}.topics{gap:14px}.date{padding-right:12px}}
+@media(max-width:860px){.cover,.columns{grid-template-columns:minmax(0,1fr)}.photo{aspect-ratio:1.95}.popular{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}.popular .section-title{grid-column:1/-1}.rank:last-child{display:none}.cover{margin-bottom:25px}.datebar{gap:12px}.topics{gap:14px}.date{padding-right:12px}.resume-mobile{display:grid;margin:14px 0 18px;padding:14px 16px}.side .resume{display:none}}
 @media(max-width:610px){
 .datebar{padding:14px 0;font-size:12px}.date{display:none}
 .photo{aspect-ratio:1.6}.ribbon{left:12px;top:12px;padding:4px 10px;font-size:12px}.slides{bottom:10px;right:10px;gap:2px;font-size:12px;padding:0 2px}
@@ -242,6 +292,18 @@ h2{font-size:19px}.section-title{min-height:0;padding-bottom:10px}
 .thumb{order:2;aspect-ratio:1.2}.copy h3{font-size:16px;margin:6px 0 2px}
 .copy .by span:last-child{display:none}.meta{font-size:12px}
 }
+.datebar .date{flex:none}.brief-open{flex:none;display:inline-flex;align-items:center;gap:5px;border-radius:20px;background:#fff0ed;border:1px solid #f3cfc9;color:#a4241b;font-weight:650;padding:6px 11px;cursor:pointer}
+.brief-open:hover{background:#ffe1db}
+.digest{padding:0;margin:auto;border:0;border-radius:19px;background:#fffefa;color:var(--ink);width:min(94vw,510px);max-height:92dvh;box-shadow:0 20px 75px #0004}
+.digest::backdrop{background:#0b132084;backdrop-filter:blur(5px)}:global(body:has(.digest[open])){overflow:hidden}
+.brief-wrap{padding:18px 24px 22px}.brief-wrap header,.brief-wrap footer,.brief-wrap a{display:flex;align-items:center;gap:10px}
+.brief-wrap header strong{color:var(--crimson);margin-right:auto;letter-spacing:1px}.brief-wrap header span{font:600 13px system-ui;color:#6c7179}
+.brief-wrap button{font-size:21px;width:40px;height:40px;border-radius:50%;border:1px solid #ddd;background:white;cursor:pointer}
+.brief-steps{display:flex;gap:4px;margin:13px 0}.brief-steps i{flex:1;border-radius:5px;height:3px;background:#e4e2df}.brief-steps .done{background:var(--crimson)}
+.brief-wrap article img{width:100%;aspect-ratio:2;object-fit:cover;border-radius:9px;margin-bottom:10px}.brief-wrap small,.brief-wrap p{color:#525965}
+.brief-wrap h2{font-size:clamp(20px,3vw,25px);line-height:1.4;margin:10px 0}.brief-wrap p{font-size:15px;line-height:1.85}
+.brief-wrap footer{margin-top:22px;padding-top:15px;border-top:1px solid #e6e1db}.brief-wrap a{border-radius:22px;padding:11px 17px;background:var(--crimson);color:white;margin-left:auto;font-weight:600}
+@media(max-width:640px){.datebar{gap:10px}.brief-wrap{padding:16px}.topics{gap:12px;mask-image:linear-gradient(90deg,black 90%,transparent)}.slides button{min-width:36px;min-height:36px}}
 </style>
 
 <style scoped>

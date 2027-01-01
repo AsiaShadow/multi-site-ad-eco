@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>站点连接检查</title>
+<style>body{background:#f1f5f8;color:#15283d;font:16px/1.6 system-ui;max-width:560px;margin:12vh auto;padding:16px}section{background:white;padding:28px;border-radius:24px;box-shadow:0 8px 26px #102e420d}p{display:flex;justify-content:space-between;border-bottom:1px solid #dde7ee;padding:10px 0}small{color:#577183}b{color:#067755}button{background:#19344d;color:white;border:0;border-radius:12px;padding:12px 22px;font:inherit;cursor:pointer}</style>
+<section><small>V4.0　/　服务检查</small><h1>站点连接</h1><div role="status"></div><button>重新检查</button></section>
+<script>
+const box=document.querySelector('div'),btn=document.querySelector('button')
+async function refresh(){
+ btn.disabled=true;box.textContent='正在检测…'
+ try{
+ const r=await fetch('./health',{cache:'no-store',signal:AbortSignal.timeout(7000)}),d=await r.json()
+ document.querySelector('h1').textContent=({ads:'聚量智投',mall:'星选商城',news:'潮汐资讯',reels:'光年视界'})[d.site]
+ box.textContent=''
+ for(const [name,state] of [['本站数据库',d.database],['聚量接口',d.platform],['HTTPS',isSecureContext&&location.protocol==='https:'?'ok':'http']]){
+ if(!state)continue
+ const p=document.createElement('p'),b=document.createElement('b');p.textContent=name
+ b.textContent=({ok:'正常',denied:'请核对凭据',offline:'连接超时',http:'跨站识别已关闭'})[state]
+ if(state!=='ok')b.style.color='#ae5019'
+ p.append(b);box.append(p)
+ }
+ }catch{box.textContent='本站服务不可用，请检查反向代理、数据库及端口。'}finally{btn.disabled=false}
+}
+btn.onclick=refresh;refresh()
+</script></html>

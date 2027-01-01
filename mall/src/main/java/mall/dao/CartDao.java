@@ -63,16 +63,20 @@ public class CartDao {
     }
 
     /** Confirm the exact reviewed lines. The caller owns the transaction. No payment is taken. */
-    public void simulateCheckout(Connection conn,long uid,Object items)throws SQLException{
+    public record Line(long product,String title,String spec,int quantity,long price){}
+    public record Checkout(Map<Long,Long> totals,List<Line> lines){}
+    public Checkout simulateCheckout(Connection conn,long uid,Object items)throws SQLException{
         if(!(items instanceof List<?> rows)||rows.isEmpty()||rows.size()>200)
             throw new IllegalArgumentException("请选择 1 至 200 条购物袋商品");
+        var lines=new ArrayList<Line>();
+        var totals=new TreeMap<Long,Long>();
         var expected=new TreeMap<Long,Map<?,?>>();
         for(Object raw:rows){
             if(!(raw instanceof Map<?,?> row)||!(row.get("id") instanceof Number key)||
                expected.put(key.longValue(),row)!=null)throw new IllegalArgumentException("购物袋选择无效");
         }
         try(var p=conn.prepareStatement("""
-                SELECT c.spec_label,c.quantity,p.specs_json,p.price_cents,p.stock,p.status
+                SELECT c.spec_label,c.quantity,p.specs_json,p.price_cents,p.stock,p.status,p.id,p.title
                 FROM cart_items c JOIN products p ON c.product_id=p.id
                 WHERE c.user_id=? AND c.id=? FOR UPDATE
                 """)){
@@ -83,6 +87,8 @@ public class CartDao {
                     var chosen=variant(r.getString(3),r.getString(1),r.getLong(4),r.getInt(5));
                     int qty=r.getInt(2);
                     var row=entry.getValue();
+                    lines.add(new Line(r.getLong(7),r.getString(8),Objects.toString(chosen.label(),""),qty,chosen.price()));
+                    totals.merge(r.getLong(7),chosen.price()*qty,Long::sum);
                     if(!"ON_SALE".equals(r.getString(6))||qty>chosen.stock()||
                         !String.valueOf(qty).equals(String.valueOf(row.get("quantity")))||
                         !String.valueOf(chosen.price()).equals(String.valueOf(row.get("priceCents"))))
@@ -91,6 +97,7 @@ public class CartDao {
             }
         }
         for(long id:expected.keySet())deleteItem(conn,uid,id);
+        return new Checkout(totals,lines);
     }
 
     public void addOrIncrement(Connection conn, long userId, long productId, String specLabel, int qty) throws SQLException {

@@ -218,13 +218,18 @@ export async function suite(report,dir,write){
  await features({check,client,admin,shopper,reader,fan})
  setGroup('授权与投放')
  const view={productId:2,category:'audio',type:'VIEW',eventId:randomUUID()}
- await check('未配对的行为不写入跨站档案',async()=>eq((await shopper.request('behaviors',view)).accepted,0))
+ const prior={...view,eventId:randomUUID()}
+ await check('未配对的行为不写入跨站档案',async()=>eq((await shopper.request('behaviors',prior)).accepted,0))
  let newsGrant,reelsGrant
  await check('一次性配对码仅指定媒体可使用',async()=>{
     newsGrant=await pair(shopper,reader)
-    await shopper.request('behaviors',view)
+    eq((await shopper.request('behaviors',prior)).accepted,0)
+    const earlier={...view,eventId:randomUUID()}
+    eq((await shopper.request('behaviors',earlier)).accepted,1)
     eq((await fan.request('ad-requests',{slot:slot.reels})).matched,false)
     reelsGrant=await pair(shopper,fan)
+    eq((await shopper.request('behaviors',earlier)).accepted,0)
+    eq((await fan.request('ad-requests',{slot:slot.reels})).matched,false)
  })
  await check('重复浏览事件去重',async()=>{
     const person=newsGrant
@@ -250,8 +255,15 @@ export async function suite(report,dir,write){
  await check('非所属媒体的事件被拒绝',async()=>{await hit(fan,ad,'CLICK',403)})
  const visitInfo=()=>({productId:2,sourceSite:'news',clickRef:new URL(ad.url,sandbox).hash.split('ad_click_id=')[1].split('&')[0]})
  const visit=async patch=>(await shopper.request('local/visits',{...visitInfo(),...patch})).data.recorded
- await check('尚未点击的曝光不能作为到访',async()=>eq(await visit({}),false))
+ await check('尚未点击的曝光不能作为到访',async()=>{
+   const {username}=await shopper.request('me')
+   eq((await shopper.request('local/privacy')).measurement,false)
+   eq((await shopper.request('local/privacy',{action:'measurement',value:true,expectedAccount:username})).measurement,true)
+   eq(await visit({}),false)
+ })
  await check('并发回传同一点击 10 次只扣一次',async()=>{
+   await hit(reader,ad,'CLICK',400)
+   await hit(reader,ad,'DISPLAY')
    const items=await Promise.all(Array.from({length:10},()=>hit(reader,ad)))
    eq(items.filter(x=>x.charged).length,1);eq(items.filter(x=>x.duplicate).length,9)
  })
@@ -318,6 +330,7 @@ export async function suite(report,dir,write){
     await check('余额仅够一次时，两站同时回传 5 次独立点击',async()=>{
       const users=[fan,reader,fan,reader,fan]
       const results=await Promise.all(users.map(async c=>[c,await ask(c)]))
+      await Promise.all(results.map(([c,a])=>hit(c,a,'DISPLAY')))
       const charges=await Promise.all(results.map(([c,a])=>hit(c,a)))
       eq(charges.filter(x=>x.charged).length,1)
       eq((await getPlan()).spent,.5)
@@ -355,6 +368,14 @@ export async function suite(report,dir,write){
  })
  if(!browser){skip('自动操作与截图','浏览器启动失败');return}
  try{
+  const {experience}=await import('./p1-experience.mjs')
+  await experience({browser,check,base:sandbox,dir})
+  const {deepExperience}=await import('./p2-experience.mjs')
+  await deepExperience({browser,check,base:sandbox,dir})
+  await (await import('./editorial-test.mjs')).editorial({browser,check,base:sandbox,dir})
+  await (await import('./workflows.mjs')).workflows({browser,check,base:sandbox,dir})
+  await (await import('./video-p1-ux.mjs')).videoUX({browser,check,base:sandbox,dir})
+  await (await import('./rc3-experience.mjs')).rc3Experience({browser,check,base:sandbox,dir})
   const show={ads:'.sign form',mall:'.prod-card',news:'.lead-main',reels:'a[href*="/watch/"],.video-card,.v-card'}
   const context=await browser.newContext({viewport:{width:1440,height:920},reducedMotion:'reduce'})
   const page=await context.newPage()
@@ -418,15 +439,22 @@ export async function suite(report,dir,write){
         await page.locator('.legend').first().click()
         await page.locator('.metric').first().click()
       })
-      await ui('计划双素材预览与键盘关闭',async()=>{
+      await ui('计划三版式素材预览与键盘关闭',async()=>{
         await page.locator('.creative[data-media="all"]').first().click()
-        await page.locator('.dialog .segment button').last().click()
-        await page.locator('.preview.reels img').evaluate(i=>i.decode())
-        await page.keyboard.press('Escape');await page.locator('.dialog').waitFor({state:'hidden'})
+        try{
+          for(const [label,format] of [['新闻图文','news'],['视频竖版','reels'],['博客横幅','banner']]){
+            await page.locator('.dialog .segment button').filter({hasText:label}).click()
+            await page.locator('.preview.'+format+' img').evaluate(i=>i.decode())
+          }
+        }finally{await page.keyboard.press('Escape');await page.locator('.dialog').waitFor({state:'hidden'})}
       })
       for(const name of ['广告审核','会员管理','兴趣档案','投放诊断','广告位','数据报表','结算明细'])await ui('打开'+name,async()=>{
         await page.locator('nav button').filter({hasText:name}).click()
         eq(await page.locator('article h1').innerText(),name)
+        if(name==='兴趣档案'){
+          await page.getByTestId('profile-id-1').waitFor()
+          await page.getByTestId('profile-detail').waitFor()
+        }
         expect(await page.locator('thead th').count()>=3,'缺少表头')
       })
       await ui('智投 · 会员、诊断、广告位筛选框只有一个清除入口',async()=>{
@@ -525,7 +553,7 @@ export async function suite(report,dir,write){
     }
     if(s==='ads'){
       await ui('第三方网站自助接入和进度查询入口',async item=>{
-        await page.locator('.onboard').click()
+        await page.locator('.onboard').filter({hasText:'第三方网站入驻'}).click()
         await page.locator('.site-form').waitFor()
         await snap(item,'onboard',1440)
         await page.getByRole('button',{name:'查询进度',exact:true}).click()
@@ -611,6 +639,23 @@ export async function suite(report,dir,write){
         await snap(item,'mall-return',390)
       }finally{await page.setViewportSize({width:1440,height:920});await page.goto(local('mall',sandbox))}
     })
+    if(s==='mall')await ui('组合筛选 · 价格纠错、清除关键词与保留现货',async item=>{
+      try{
+        await page.setViewportSize({width:390,height:844})
+        await page.goto(local('mall',sandbox)+'?flow=combo#/?q=耳机&max=2000&stock=1')
+        await page.locator('.choice-chips').waitFor()
+        await page.locator('.price-toggle').click()
+        await page.getByLabel('最低价').fill('3000')
+        await page.getByLabel('最低价').blur()
+        await page.getByText('交换价格',{exact:true}).click()
+        await page.waitForURL(u=>u.hash.includes('min=2000')&&u.hash.includes('max=3000'))
+        await page.locator('.choice-chips button').first().click()
+        await page.waitForURL(u=>u.hash.includes('stock=1')&&!u.hash.includes('q='))
+        await page.locator('.result-bar').waitFor()
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=390),'筛选条件超出屏幕')
+        await snap(item,'filters',390)
+      }finally{await page.setViewportSize({width:1440,height:920});await page.goto(local('mall',sandbox))}
+    })
     if(s==='mall')await ui('新品系列、翻页返回、切换规格后的价格和折扣',async item=>{
       try{
         await page.locator('.collections a').first().waitFor()
@@ -619,6 +664,7 @@ export async function suite(report,dir,write){
         await page.locator('.prod-card').nth(39).waitFor()
         const target=page.locator('.prod-card').filter({hasText:'随行运动水杯'}).first()
         await target.locator('.bag-mini').click()
+        await page.locator('.quick-buy').getByText('查看详情',{exact:false}).click()
         await page.locator('.spec-chip').filter({hasText:'750 mL'}).click()
         await page.locator('.prod-subtitle').filter({hasText:'750 mL'}).waitFor()
         const numeric=async selector=>Number((await page.locator(selector).first().innerText()).replace(/[^0-9.]/g,''))
@@ -667,6 +713,13 @@ export async function suite(report,dir,write){
        await page.locator('.art-content.fs-lg').waitFor()
        await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight/2))
        await page.waitForFunction(()=>parseFloat(document.querySelector('.read-progress-bar')?.style.width)>0)
+    })
+    if(s==='news')await ui('阅读样式 · 高对比度偏好独立保存',async()=>{
+      const c=page.getByLabel('增强正文对比度')
+      await c.click()
+      await page.reload()
+      await page.locator('.article-page.contrast .art-content.fs-lg').waitFor()
+      await c.click()
     })
     if(s==='reels'){
       await ui('视频 · 输入 2222 只有一个清除入口',async()=>{
@@ -718,6 +771,25 @@ export async function suite(report,dir,write){
         await page.locator('a.v-title').first().click()
         await page.locator('video').first().waitFor()
       })
+      await ui('播放时打开隐私设置会暂停，关闭后恢复播放与焦点',async()=>{
+        const v=page.locator('.watch-video').first()
+        await v.evaluate(async el=>{el.muted=true;await el.play()})
+        await page.locator('.privacy-shortcut').first().click()
+        const dlg=page.locator('dialog[open]')
+        try{
+          await dlg.locator('#guest').waitFor()
+          eq(await v.evaluate(el=>el.paused),true)
+        }finally{await page.keyboard.press('Escape')}
+        await page.waitForFunction(()=>!document.querySelector('.watch-video').paused)
+        await page.waitForFunction(()=>document.activeElement?.classList.contains('privacy-shortcut'))
+        await v.evaluate(el=>el.pause())
+        await page.locator('.privacy-shortcut').first().click()
+        await dlg.waitFor()
+        await page.keyboard.press('Escape')
+        await dlg.waitFor({state:'hidden'})
+        eq(await v.evaluate(el=>el.paused),true)
+        await page.locator('.privacy-shortcut').first().blur()
+      })
       await ui('影院模式及快进快捷键控制实际视频',async item=>{
         await page.waitForFunction(()=>document.querySelector('video')?.videoWidth>0)
         await page.keyboard.press('t')
@@ -762,7 +834,9 @@ export async function suite(report,dir,write){
         await snap(item,'reels-next',1440)
         await page.waitForURL(url=>url.href!==prev,{timeout:12000})
         expect(page.url()!==first,'队列又回到前一条')
-        await page.evaluate(()=>localStorage.removeItem('reels_watch_speed'))
+        await page.getByTestId('prefs-reset').click()
+        await page.waitForFunction(()=>document.querySelector('.watch-video')?.playbackRate===1)
+        eq(await page.evaluate(()=>JSON.parse(localStorage.getItem('reels_watch_prefs_v1')).speed),1)
       })
       await ui('短视频可解码播放',async()=>{
         await page.goto(local('reels',sandbox)+'#/shorts')
@@ -827,9 +901,49 @@ export async function suite(report,dir,write){
     await page.locator('.review-cart').getByText('取消').click()
     eq(await page.locator('.cart-row').count(),2)
     await page.getByText('核对并结算',{exact:true}).click()
+    expect(!await page.locator('.measure input').isChecked(),'归因统计必须默认关闭')
     await snap(item,'mall-check',1440)
     await page.getByText('确认模拟结算',{exact:true}).click()
     await page.waitForFunction(()=>document.querySelectorAll('.cart-row').length===1)
+  })
+  await ui('商城 · 结算记录与归因默认关闭',async item=>{
+    await page.getByRole('button',{name:'结算记录',exact:true}).click()
+    await page.locator('.order-stack').getByText(/仅本站记录/).waitFor()
+    await page.setViewportSize({width:390,height:844})
+    try{await snap(item,'receipts',390)}finally{await page.setViewportSize({width:1440,height:920})}
+    await page.getByRole('button',{name:'返回购物袋'}).click()
+  })
+  await ui('视频 · 睡眠定时与本集结束后停止',async item=>{
+    await page.goto(local('reels',sandbox)+'?flow=timer#/watch/1?fromStart=1')
+    const v=page.locator('.watch-video')
+    await v.waitFor()
+    await page.waitForFunction(()=>document.querySelector('video')?.duration>0)
+    await page.keyboard.press('z')
+    await page.locator('.sleep-trigger.active').waitFor()
+    await page.keyboard.press('Shift+z')
+    await page.locator('.sleep-trigger.active').waitFor({state:'hidden'})
+    await page.keyboard.press('z')
+    await v.evaluate(el=>{el.muted=true;el.currentTime=el.duration-.35;return el.play()})
+    await page.locator('.sleep-overlay').waitFor()
+    expect(await v.evaluate(el=>el.paused),'定时到期未暂停')
+    await snap(item,'sleep',1440)
+  })
+  await ui('新闻 · 恢复上次阅读、切换对比度与从头阅读',async item=>{
+    await page.setViewportSize({width:390,height:844})
+    try{
+      await page.goto(local('news',sandbox)+'?flow=memory#/article/1')
+      await page.locator('.art-content').waitFor()
+      await page.waitForTimeout(650)
+      await page.evaluate(()=>{const end=document.querySelector('.art-content').getBoundingClientRect().bottom+scrollY-innerHeight+48;window.scrollTo(0,Math.round(end*.45))})
+      await page.waitForTimeout(1200)
+      await page.reload()
+      await page.locator('.resume-banner').waitFor()
+      expect(await page.evaluate(()=>window.scrollY>60),'未恢复到阅读位置')
+      await snap(item,'reading-resume',390)
+      await page.getByText('从头阅读',{exact:true}).first().click()
+      await page.waitForFunction(()=>window.scrollY<90)
+      await page.getByRole('button',{name:'增强正文对比度'}).first().click()
+    }finally{await page.setViewportSize({width:1440,height:920})}
   })
   await ui('订阅动态、未读筛选、批量已读和刷新状态',async item=>{
     const api=local('reels',sandbox)+'api/local/videos'
@@ -898,7 +1012,10 @@ export async function suite(report,dir,write){
     page.on('request',capture)
     try{
       await page.goto(local('reels',sandbox)+'?flow=resume#/watch/1?fromStart=1')
-      await page.waitForFunction(()=>document.querySelector('video')?.currentTime>=3.35)
+      const start=Date.now()
+      await page.waitForFunction(()=>document.querySelector('.watch-video')?.currentTime>=3.35)
+      eq(await page.locator('.watch-video').evaluate(el=>el.playbackRate),1)
+      expect(Date.now()-start>=3000,'前台播放时长不足三秒')
       await page.keyboard.press('k')
       await page.locator('.watch-video').evaluate(el=>{el.currentTime=6})
       await page.waitForFunction(()=>document.querySelector('video')?.currentTime>=5.9)
@@ -941,25 +1058,20 @@ export async function suite(report,dir,write){
       eq(stop.status(),200)
     }finally{await mod.close()}
   })
-  await ui('站内隐私面板配对与撤回，访客页面不跳转',async item=>{
+  await ui('站内隐私面板免输码授权与撤回，访客页面不跳转',async item=>{
     const open=async s=>{
       await page.goto(local(s,sandbox))
       await page.getByText('隐私与推荐设置',{exact:true}).last().click()
       const panel=page.locator('dialog[open]')
-      await panel.locator('form').waitFor()
+      await panel.locator('#body').waitFor()
+      eq(await panel.getByText('生成配对码').count(),0)
       return panel
     }
-    const source=await open('mall')
-    await source.locator('select').selectOption('news')
-    await source.getByText('生成配对码',{exact:true}).click()
-    await source.locator('#token').filter({hasText:'分钟'}).waitFor()
-    const code=(await source.locator('#token').innerText()).split(' ')[0]
     const target=await open('news')
-    await target.locator('input[type=text]').fill(code)
-    await target.getByText('提交配对',{exact:true}).click()
-    await target.getByText(/待商城确认/).first().waitFor()
+    const [popup]=await Promise.all([page.waitForEvent('popup'),target.locator('#connect').click()])
+    await popup.locator('#approve').click()
+    await target.getByText('撤回',{exact:true}).waitFor()
     const confirm=await open('mall')
-    await confirm.getByText('确认授权',{exact:true}).click()
     await confirm.getByText('撤回',{exact:true}).waitFor()
     await snap(item,'privacy',1440)
     await confirm.getByText('撤回',{exact:true}).click()
@@ -980,8 +1092,17 @@ export async function suite(report,dir,write){
     }
   })
   await ui('在商城查看耳机并捕获真实上报',async()=>{
-    const [r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/behaviors')),page.goto(local('mall',sandbox)+'?flow=shopper#/product/2')])
-    eq(r.status(),200);eq(r.request().postDataJSON().category,'audio')
+    // Force the product to win the race against /me on a real linked session.
+    const slowMe=async route=>{
+      const response=await route.fetch()
+      await page.locator('.prod-name').first().waitFor({timeout:5500})
+      await route.fulfill({response})
+    }
+    await page.route('**/mall/api/me',slowMe)
+    try{
+      const [r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/behaviors')),page.goto(local('mall',sandbox)+'?flow=shopper#/product/2')])
+      eq(r.status(),200);eq(r.request().postDataJSON().category,'audio')
+    }finally{await page.unroute('**/mall/api/me',slowMe)}
   })
   await ui('新闻广告命中耳机并达到可见曝光',async item=>{
     await page.goto(local('news',sandbox))
@@ -993,6 +1114,16 @@ export async function suite(report,dir,write){
     eq(receipt.status(),200)
     expect((await card.innerText()).includes('QuietMax'),'推广不是刚浏览的商品')
     await snap(item,'target',1440)
+  })
+  await ui('新闻广告原因与隐私入口不触发跳转',async()=>{
+    const ad=page.locator('.eco-ad-card').first(),n=context.pages().length
+    await ad.locator('.explain-ad').click()
+    await ad.getByTestId('ad-why-privacy').click()
+    await page.locator('dialog[open]').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({state:'hidden'})
+    eq(await ad.getByTestId('ad-why-toggle').getAttribute('aria-expanded'),'false')
+    eq(context.pages().length,n)
   })
   await ui('广告点击跳转正确商品并保留来源编号',async()=>{
     const [p]=await Promise.all([context.waitForEvent('page',{timeout:9000}),page.locator('.eco-ad-card .ad-title').first().click()])
@@ -1019,7 +1150,7 @@ export async function suite(report,dir,write){
    const perf=await measure()
    report.performance=perf
    const line='P95 '+perf.p95+' ms，失败 '+perf.errors+' 次，总用时 '+(perf.ms/1000).toFixed(2)+' 秒'
-   expect(perf.errors===0&&perf.p95<=300,line+'。目标为零失败且 P95 不超过 300 ms')
+   expect(perf.errors===0&&perf.p95<=150,line+'。目标为零失败且 P95 不超过 150 ms')
    return line
  })
 }

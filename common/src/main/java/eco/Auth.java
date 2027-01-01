@@ -26,7 +26,45 @@ public class Auth implements Filter {
         c.setHttpOnly(true);c.setSecure(Db.origin.startsWith("https:"));c.setPath("/"+Db.site);
         c.setAttribute("SameSite","Lax");c.setMaxAge(value==null?0:1209600);res.addCookie(c);
     }
+    static Long withdraw(Dao d,HttpServletRequest req)throws Exception{
+        var session=req.getSession(false);
+        if(session==null||!(session.getAttribute("coop") instanceof String ref))return null;
+        session.removeAttribute("coop");
+        return d.insert("INSERT INTO outbox(message) VALUES(?)",Json.M.writeValueAsString(obj("route","consents","action","revoke","visitor",ref)));
+    }
+    static boolean clearRecommendations(Dao dao,HttpServletRequest req,HttpServletResponse res)throws Exception{
+        var session=req.getSession(false);
+        if(session!=null)synchronized(session){return clearRecommendations(dao,req,res,session);}
+        return clearRecommendations(dao,req,res,null);
+    }
+    private static boolean clearRecommendations(Dao dao,HttpServletRequest req,HttpServletResponse res,HttpSession session)throws Exception{
+        var owners=new HashSet<String>();
+        String persistent=MallTicket.owner(req);
+        if(!persistent.isEmpty()){
+            owners.add(persistent);
+            MallTicket.remember(res,"");
+        }
+        if(session!=null){
+            if(session.getAttribute("webOwner") instanceof String ref)owners.add(ref);
+            session.removeAttribute("webOwner");session.removeAttribute("webView");
+        }
+        boolean pending=false;
+        for(String ref:owners){
+            var msg=obj("route","recommend","action","reset","owner",ref);
+            long id=dao.insert("INSERT INTO outbox(message,due) VALUES(?,NOW()+INTERVAL 8 SECOND)",Json.M.writeValueAsString(msg));
+            try{
+                if(HubClient.post("recommend",msg).statusCode()==200){
+                    dao.update("DELETE FROM outbox WHERE id=?",id);
+                    continue;
+                }
+            }catch(IOException ignored){ /* durable retry */ }
+            pending=true;
+        }
+        return pending;
+    }
     static void forget(Dao dao,HttpServletRequest req,HttpServletResponse res)throws Exception{
+        if("mall".equals(Db.site))clearRecommendations(dao,req,res);
+        withdraw(dao,req);
         var old=cookie(req);
         if(old!=null)dao.update("DELETE FROM devices WHERE token=?",digest(old));
         device(res,null);
@@ -62,6 +100,10 @@ public class Auth implements Filter {
         r.setCharacterEncoding("UTF-8");res.setCharacterEncoding("UTF-8");
         res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Cache-Control","no-store");
         try{
+            if("mall".equals(Db.site)&&"GET".equals(r.getMethod())&&r.getRequestURI().equals("/mall/api/local/products")
+                &&r.getHeader("Origin")!=null&&r.getHeader("Origin").equals(Db.config.getProperty("ads.browserOrigin"))){
+                res.setHeader("Access-Control-Allow-Origin",r.getHeader("Origin"));res.setHeader("Vary","Origin");
+            }
             if(!"GET".equals(r.getMethod())){
                 String origin=r.getHeader("Origin");
                 permit(origin==null||origin.equals(Db.origin));

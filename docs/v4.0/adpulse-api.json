@@ -1,0 +1,1550 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "聚量智投 · 站点接入",
+    "version": "4.0.0",
+    "description": "下列请求示例仅用于字段校验。替换示例时间、回执、商品和站点后再联调。错误规则 D01 多余字段、D02 类型、D03 取值、D04 联系信息、D05 缺字段、D06 组合冲突。请保留 X-Trace-Id。"
+  },
+  "servers": [
+    {
+      "url": "/ads/api/v3"
+    }
+  ],
+  "paths": {
+    "/check": {
+      "post": {
+        "summary": "站点或广告位联调",
+        "operationId": "check",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "站点或广告位联调",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "slot": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "required": [
+                  "environment"
+                ]
+              },
+              "example": {
+                "environment": "sandbox"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/products": {
+      "post": {
+        "summary": "建立或更新商品版本",
+        "operationId": "products",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "建立或更新商品版本",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 90
+                  },
+                  "landing": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^https?://[^\\s]+$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.-]*$"
+                  },
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "productId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "title",
+                  "landing",
+                  "revision",
+                  "category",
+                  "available"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "sku"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "productId"
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "title": "无线耳机",
+                "landing": "https://shop.example.org/items/101",
+                "revision": 1,
+                "category": "audio",
+                "available": true,
+                "sku": "AUDIO-101",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/category-mappings": {
+      "post": {
+        "summary": "映射标准分类",
+        "operationId": "category-mappings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "映射标准分类",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "externalCode": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.-]*$"
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.-]*$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "externalCode",
+                  "category",
+                  "revision"
+                ]
+              },
+              "example": {
+                "externalCode": "headphones",
+                "category": "audio",
+                "revision": 1,
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/catalog": {
+      "post": {
+        "summary": "查询本站目录",
+        "operationId": "catalog",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "查询本站目录",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment"
+                ]
+              },
+              "example": {
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/campaigns": {
+      "post": {
+        "summary": "新建投放计划",
+        "operationId": "campaigns",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "新建投放计划",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 90
+                  },
+                  "image": {
+                    "type": "string",
+                    "maxLength": 1500000
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "CPC",
+                      "VCPM"
+                    ]
+                  },
+                  "price": {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "pattern": "^[0-9]{1,8}(?:[.][0-9]{1,2})?$",
+                    "minimum": 0
+                  },
+                  "budget": {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "pattern": "^[0-9]{1,8}(?:[.][0-9]{1,2})?$",
+                    "minimum": 0
+                  },
+                  "daily": {
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "pattern": "^[0-9]{1,8}(?:[.][0-9]{1,2})?$",
+                    "minimum": 0
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "productId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "landing": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^https?://[^\\s]+$"
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.-]*$"
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$"
+                  },
+                  "reelsImage": {
+                    "type": "string",
+                    "maxLength": 1500000
+                  },
+                  "media": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  },
+                  "policy": {
+                    "type": "string",
+                    "enum": [
+                      "AUTO",
+                      "BROAD",
+                      "RETARGET"
+                    ]
+                  },
+                  "previousId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "requestId",
+                  "title",
+                  "image",
+                  "mode",
+                  "price",
+                  "budget",
+                  "daily"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "sku"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "productId"
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "requestId": "plan-01",
+                "sku": "AUDIO-101",
+                "title": "无线耳机",
+                "mode": "CPC",
+                "image": "https://shop.example.org/images/101.jpg",
+                "price": "0.50",
+                "budget": "50",
+                "daily": "5",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/list": {
+      "post": {
+        "summary": "查询本站计划",
+        "operationId": "list",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "查询本站计划",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment"
+                ]
+              },
+              "example": {
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/offline": {
+      "post": {
+        "summary": "商品下架",
+        "operationId": "offline",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "商品下架",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "productId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "catalogRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "productId"
+                ]
+              },
+              "example": {
+                "productId": 101,
+                "catalogRevision": 2,
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/identity": {
+      "post": {
+        "summary": "账号授权",
+        "operationId": "identity",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "账号授权",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "status",
+                      "start",
+                      "connect",
+                      "clear",
+                      "revoke",
+                      "revokeAll"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "slot": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "target": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  },
+                  "id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "ticket": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "operationId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "through": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "action",
+                  "subject"
+                ]
+              },
+              "example": {
+                "action": "status",
+                "subject": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/consents": {
+      "post": {
+        "summary": "访客授权",
+        "operationId": "consents",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "访客授权",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "visitor": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "status",
+                      "grant",
+                      "challenge",
+                      "revoke"
+                    ]
+                  },
+                  "slot": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "scope": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "targets": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 12,
+                      "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                    }
+                  }
+                },
+                "required": [
+                  "environment",
+                  "visitor",
+                  "action"
+                ]
+              },
+              "example": {
+                "action": "status",
+                "visitor": "visitor-01",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/erase": {
+      "post": {
+        "summary": "删除历史兴趣",
+        "operationId": "erase",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "删除历史兴趣",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 300,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 96,
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                        }
+                      ]
+                    }
+                  },
+                  "through": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "operationId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "subject",
+                  "items"
+                ]
+              },
+              "example": {
+                "subject": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "items": [
+                  "AUDIO-101"
+                ],
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/behaviors": {
+      "post": {
+        "summary": "商城行为",
+        "operationId": "behaviors",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "商城行为",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "VIEW",
+                      "FAVORITE",
+                      "ADD_CART"
+                    ]
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "occurred": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "productId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "visitor": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "ticket": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.-]*$"
+                  },
+                  "receipt": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{32,64}$"
+                  },
+                  "catalogRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "type",
+                  "eventId",
+                  "occurred"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "sku"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "productId"
+                    ]
+                  }
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "subject"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "visitor"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "ticket"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "visitor",
+                      "ticket"
+                    ],
+                    "not": {
+                      "required": [
+                        "subject"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "subject": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "type": "VIEW",
+                "occurred": 1798000000000,
+                "eventId": "view-01",
+                "sku": "AUDIO-101",
+                "receipt": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "category": "audio",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/signal-proof": {
+      "post": {
+        "summary": "核对商城操作回执",
+        "operationId": "signal-proof",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "核对商城操作回执",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "eventRef": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "receipt": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{32,64}$"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "VIEW",
+                      "FAVORITE",
+                      "ADD_CART"
+                    ]
+                  },
+                  "occurred": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "productId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "environment",
+                  "eventRef",
+                  "receipt",
+                  "type",
+                  "occurred"
+                ],
+                "oneOf": [
+                  {
+                    "required": [
+                      "sku"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "productId"
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "type": "VIEW",
+                "occurred": 1798000000000,
+                "sku": "AUDIO-101",
+                "receipt": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "eventRef": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/ad-requests": {
+      "post": {
+        "summary": "请求广告",
+        "operationId": "ad-requests",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "请求广告",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "slot": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "category": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_.-]*$"
+                      }
+                    },
+                    "required": [
+                      "category"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "visitor": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "ticket": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "slot",
+                  "requestId"
+                ],
+                "anyOf": [
+                  {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "visitor"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "ticket"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": [
+                      "visitor",
+                      "ticket"
+                    ],
+                    "not": {
+                      "required": [
+                        "subject"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "slot": "EXAMPLE_FEED",
+                "requestId": "request-01",
+                "context": {
+                  "category": "audio"
+                },
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "204": {
+            "description": "无合适广告"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/ad-events": {
+      "post": {
+        "summary": "记录广告事件",
+        "operationId": "ad-events",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "记录广告事件",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "slot": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "DISPLAY",
+                      "VIEWABLE",
+                      "CLICK"
+                    ]
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "eventToken": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "slot",
+                  "type",
+                  "eventId",
+                  "eventToken"
+                ]
+              },
+              "example": {
+                "slot": "EXAMPLE_FEED",
+                "eventId": "display-01",
+                "eventToken": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "type": "DISPLAY",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/measurement": {
+      "post": {
+        "summary": "独立效果授权",
+        "operationId": "measurement",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "独立效果授权",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "start",
+                      "status",
+                      "revoke"
+                    ]
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "clickRef": {
+                    "type": "string",
+                    "maxLength": 90,
+                    "pattern": "^[1-9][0-9]{0,17}[.][a-f0-9]{64}$"
+                  },
+                  "sourceSite": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "action",
+                  "sku",
+                  "clickRef",
+                  "sourceSite"
+                ]
+              },
+              "example": {
+                "action": "start",
+                "sku": "AUDIO-101",
+                "sourceSite": "example",
+                "clickRef": "1.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/arrivals": {
+      "post": {
+        "summary": "提交到站",
+        "operationId": "arrivals",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "提交到站",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "clickRef": {
+                    "type": "string",
+                    "maxLength": 90,
+                    "pattern": "^[1-9][0-9]{0,17}[.][a-f0-9]{64}$"
+                  },
+                  "sourceSite": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  },
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "measurementReceipt": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "sku",
+                  "clickRef",
+                  "sourceSite",
+                  "consent"
+                ]
+              },
+              "example": {
+                "consent": true,
+                "sku": "AUDIO-101",
+                "sourceSite": "example",
+                "clickRef": "1.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "measurementReceipt": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    },
+    "/orders": {
+      "post": {
+        "summary": "提交订单声明",
+        "operationId": "orders",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "提交订单声明",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "live"
+                    ]
+                  },
+                  "sku": {
+                    "type": "string",
+                    "maxLength": 96,
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$"
+                  },
+                  "clickRef": {
+                    "type": "string",
+                    "maxLength": 90,
+                    "pattern": "^[1-9][0-9]{0,17}[.][a-f0-9]{64}$"
+                  },
+                  "sourceSite": {
+                    "type": "string",
+                    "maxLength": 12,
+                    "pattern": "^[a-z][a-z0-9_]{1,11}$"
+                  },
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "order": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "cents": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "measurementReceipt": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "sku",
+                  "clickRef",
+                  "sourceSite",
+                  "consent",
+                  "order",
+                  "cents"
+                ]
+              },
+              "example": {
+                "consent": true,
+                "sku": "AUDIO-101",
+                "sourceSite": "example",
+                "clickRef": "1.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "measurementReceipt": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "order": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "cents": 5000,
+                "environment": "live"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已处理，请检查响应状态及待核标记"
+          },
+          "400": {
+            "description": "字段或业务校验未通过"
+          },
+          "403": {
+            "description": "站点、环境或能力未获准"
+          },
+          "409": {
+            "description": "编号或版本冲突"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "site": {
+        "type": "apiKey",
+        "name": "X-Site",
+        "in": "header"
+      },
+      "credential": {
+        "type": "apiKey",
+        "name": "X-Key",
+        "in": "header"
+      }
+    }
+  },
+  "security": [
+    {
+      "site": [],
+      "credential": []
+    }
+  ]
+}

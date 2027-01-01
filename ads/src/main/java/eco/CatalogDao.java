@@ -16,17 +16,45 @@ final class CatalogDao {
         return row==null?"":str(row,"canonical");
     }
     String productCategory(long id,Map<String,Object> data)throws Exception{
-        var row=d.one("""
-            SELECT m.product_path,i.category,i.available FROM members m LEFT JOIN catalog_items i
-            ON i.site=m.site AND i.product_id=? WHERE m.site=?
-            """,id,site);
-        if(row.get("product_path")==null){
-            check("1".equals(str(row,"available")),"请先同步在售商品");
+        var row=d.one("SELECT category,available FROM catalog_items WHERE site=? AND product_id=? FOR SHARE",site,id);
+        String cat=category(str(data,"category"));
+        if(row!=null){
+            check(num(row,"available")==1,"请先同步在售商品");
+            check(!data.containsKey("category")||cat.equals(row.get("category")),"商品与登记类目不一致");
             return str(row,"category");
         }
-        String cat=field(data,"category",16);
+        // Only a backend with a managed local catalog can attest its own stock snapshot.
+        check(d.one("SELECT 1 FROM members WHERE site=? AND product_path IS NOT NULL AND kind='ADVERTISER'",site)!=null,"请先同步在售商品");
         check(Delivery.categories.contains(cat),"商品类目无效");
+        if(data.containsKey("catalogRevision")){
+            long rev=num(data,"catalogRevision");
+            check(rev>0&&rev<=System.currentTimeMillis()+60000,"目录版本无效");
+            d.update("""
+                INSERT INTO signal_catalog(site,product_id,category,revision,available) VALUES(?,?,?,?,1)
+                ON DUPLICATE KEY UPDATE category=IF(revision<?,?,category), available=IF(revision<?,1,available),revision=GREATEST(revision,?)
+                """,site,id,cat,rev,rev,cat,rev,rev);
+        }
+        var local=d.one("SELECT category,available FROM signal_catalog WHERE site=? AND product_id=? FOR SHARE",site,id);
+        if(local==null) // Pre-upgrade events must match a live campaign, not just a valid category.
+            check(d.one("SELECT 1 FROM campaigns WHERE advertiser=? AND productId=? AND category=? AND status='APPROVED'",site,id,cat)!=null,"商品未经登记");
+        else check(num(local,"available")==1&&cat.equals(local.get("category")),"商品已下架或类目不匹配");
         return cat;
+    }
+    Object offline(Map<String,Object> data)throws Exception{
+        long pid=num(data,"productId");
+        check(pid>0,"商品编号无效");
+        d.begin();
+        if(d.one("SELECT 1 FROM members WHERE site=? AND product_path IS NOT NULL",site)!=null){
+            var revision=data.containsKey("catalogRevision")?num(data,"catalogRevision"):System.currentTimeMillis();
+            check(revision>0&&revision<=System.currentTimeMillis()+60000,"目录版本无效");
+            d.update("""
+                INSERT INTO signal_catalog(site,product_id,category,revision,available) VALUES(?,?,'',?,0)
+                ON DUPLICATE KEY UPDATE available=IF(revision<=?,0,available),revision=GREATEST(revision,?)
+                """,site,pid,revision,revision,revision);
+        }else d.update("UPDATE catalog_items SET available=0 WHERE site=? AND product_id=?",site,pid);
+        int n=d.update("UPDATE campaigns SET status='PAUSED',reason='商品下架' WHERE advertiser=? AND productId=? AND status IN ('APPROVED','PENDING')",site,pid);
+        d.commit();
+        return obj("count",n);
     }
     Object mapping(Map<String,Object> data)throws Exception{
         String code=field(data,"externalCode",64),cat=field(data,"category",16);
@@ -46,7 +74,8 @@ final class CatalogDao {
         String url=LandingPolicy.validate(d,site,field(data,"landing",500));
         check(id>0&&rev>0&&!cat.isEmpty()&&data.get("available") instanceof Boolean,"商品参数无效");
         int live=Boolean.TRUE.equals(data.get("available"))?1:0;
-        d.begin();
+        boolean own=d.c.getAutoCommit();
+        if(own)d.begin();
         d.update("""
             INSERT INTO catalog_items(site,product_id,title,category,landing,revision,available) VALUES(?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE product_id=product_id
@@ -61,9 +90,9 @@ final class CatalogDao {
             WHERE advertiser=? AND productId=? AND status IN ('APPROVED','PENDING','PAUSED')
             AND (? OR BINARY landing<>BINARY ? OR category<>?)
             """,site,id,changed||live==0,url,cat);
-        d.commit();return obj("productId",id,"revision",rev,"category",cat,"available",live==1);
+        if(own)d.commit();return obj("productId",id,"revision",rev,"category",cat,"available",live==1);
     }
     Object list()throws Exception{
-        return obj("items",d.list("SELECT product_id productId,category,title,landing,available,revision FROM catalog_items WHERE site=? ORDER BY product_id",site));
+        return obj("items",d.list("SELECT i.product_id productId,s.sku,i.category,i.title,i.landing,i.available,i.revision FROM catalog_items i LEFT JOIN sku_mapping s ON i.product_id=s.id AND i.site=s.site WHERE i.site=? ORDER BY product_id",site));
     }
 }

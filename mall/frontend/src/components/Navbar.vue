@@ -38,14 +38,14 @@ watch(
 )
 
 function doSearch() {
-  router.push({ path: '/', query: keyword.value.trim() ? { q: keyword.value.trim() } : {} })
+  router.push({ path: '/', query: { ...(route.path==='/'?route.query:{}),q:keyword.value.trim()||undefined } })
 }
 
 function clearSearch() {
   keyword.value = ''
   searchInput.value?.focus()
   if (route.path === '/' && route.query.q) {
-    router.push({ path: '/' })
+    router.push({ path: '/',query:{...route.query,q:undefined} })
   }
 }
 

@@ -1,9 +1,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api } from '../api/client'
+import QuickBuy from './QuickBuy.vue'
+import { api,type Product } from '../api/client'
 import Icon from './Icon.vue'
 import { notify, refreshCart, session } from '../stores/session'
 
+const nextBuy=ref<{product:Product;spec:string;price:number}|null>(null)
+const repurchasing=ref(false)
+let reload=0
+
+async function reorder(line:{product:number;spec:string;price:number}){
+ if(repurchasing.value)return
+ repurchasing.value=true
+ const revision=reload
+ try{
+  const product=await api.getProduct(line.product)
+  if(revision!==reload)return
+  if(product.stock<=0||product.status!=='ON_SALE')return notify('商品已下架或暂时缺货','info')
+  nextBuy.value={product,spec:line.spec,price:line.price}
+ }catch(e:any){if(revision===reload)notify(e.message||'无法读取商品，请重试','error')}
+ finally{if(revision===reload)repurchasing.value=false}
+}
+const receiptFilter=ref("all")
+const receipts=computed(()=>(session.cart.receipts||[]).filter(r=>receiptFilter.value==="all"||r.shared===(receiptFilter.value==="allowed")))
+const measure=ref(false),historyOpen=ref(false)
+watch([()=>session.me.id,()=>session.cartOpen,historyOpen],()=>{reload++;nextBuy.value=null;repurchasing.value=false})
 const checkingOut = ref(false)
 const busyItemId = ref<number | null>(null)
 
@@ -18,7 +39,7 @@ const validCount=computed(()=>selected.value.reduce((n,x)=>n+x.quantity,0))
 const total=computed(()=>selected.value.reduce((n,x)=>n+x.subtotalCents,0)/100)
 const confirm=ref<'checkout'|'clear'|'invalid'|''>('')
 const busy=computed(()=>checkingOut.value||busyItemId.value!==null)
-watch([()=>session.cartOpen,()=>session.me.id],()=>{confirm.value='';skipped.value=[]})
+watch([()=>session.cartOpen,()=>session.me.id],()=>{confirm.value='';skipped.value=[];measure.value=false;historyOpen.value=false;receiptFilter.value='all'})
 function toggle(id:number){
   skipped.value=skipped.value.includes(id)?skipped.value.filter(x=>x!==id):[...skipped.value,id]
 }
@@ -91,7 +112,8 @@ async function checkout() {
   if(!selected.value.length)return
   checkingOut.value=true
   try {
-    session.cart=await api.simulateCart(selected.value)
+    session.cart=await api.simulateCart(selected.value,measure.value)
+    measure.value=false
     skipped.value=[]
     notify('模拟结算完成，未产生实际扣款','success')
   } catch (e: any) {
@@ -112,8 +134,9 @@ async function checkout() {
           <span class="head-count num">{{ session.cart.totalCount }}</span>
         </div>
         <div class="head-right">
+          <button v-if="session.me.id && session.cart.receipts?.length && !confirm" class="receipts-toggle" type="button" :disabled="busy" @click="historyOpen=!historyOpen">{{historyOpen?'返回购物袋':'结算记录'}}</button>
           <button
-            v-if="session.cart.items.length > 0"
+            v-if="!historyOpen && session.cart.items.length > 0"
             type="button"
             class="clear-btn"
             :disabled="busy"
@@ -136,6 +159,29 @@ async function checkout() {
         </button>
       </div>
 
+      <section v-else-if="historyOpen" class="order-stack">
+        <h3>最近 10 笔模拟结算</h3><p>仅供体验，不会扣款或发货。</p>
+        <nav class="receipt-tabs" aria-label="按效果统计许可筛选">
+          <button v-for="f in [['all','全部'],['private','本站留存'],['allowed','允许统计']]" :key="f[0]" :aria-pressed="receiptFilter===f[0]" @click="receiptFilter=f[0]">{{f[1]}}</button>
+        </nav>
+        <p v-if="!receipts.length" role="status">最近 10 笔中没有这类记录。</p>
+        <article v-for="r in receipts" :key="r.receipt">
+          <div><b>¥{{(r.cents/100).toFixed(2)}}</b><span>{{r.products}} 种商品</span></div>
+          <small>{{r.created}} · {{r.shared?'允许广告效果统计':'仅本站记录'}}</small>
+          <details v-if="r.lines?.length" class="receipt-lines">
+            <summary>商品明细 · {{r.lines.reduce((n,x)=>n+x.quantity,0)}} 件</summary>
+            <section v-for="(line,i) in r.lines" :key="i">
+              <router-link :to="'/product/'+line.product" @click="session.cartOpen=false">{{line.title}} ↗</router-link>
+              <small>{{line.spec || '默认规格'}}</small>
+              <div><span>¥{{(line.price/100).toFixed(2)}} × {{line.quantity}}</span><strong>¥{{(line.price*line.quantity/100).toFixed(2)}}</strong></div>
+              <button type="button" class="buy-again" :disabled="repurchasing" @click="reorder(line)">再次选购</button>
+            </section>
+            <p>{{r.shared?'仅符合归因条件的同款商品可参与统计，允许统计不代表已经归因。':'此次结算未向广告平台回传。'}}</p>
+          </details>
+          <small v-else>早期回执仅保存商品种数与金额</small>
+          <code>回执 {{r.receipt}}</code>
+        </article>
+      </section>
       <div v-else-if="session.cart.items.length === 0" class="empty-state">
         <span class="empty-ico"><Icon name="bag" :size="28" /></span>
         <h4>购物袋空空如也</h4>
@@ -232,23 +278,29 @@ async function checkout() {
             type="button"
             class="btn btn-accent full"
             v-if="!confirm" :disabled="busy||!validCount"
-            @click="confirm='checkout'"
+            @click="measure=false;confirm='checkout'"
           >
             {{ checkingOut ? '提交中…' : validCount ? '核对并结算' : '请选择可购商品' }}
           </button>
           <section class="review-cart" v-if="confirm" role="alertdialog" aria-label="确认购物袋操作" @keydown.esc.stop="confirm=''">
            <strong>{{confirm==='clear'?'确认清空整个购物袋？':confirm==='invalid'?'移除无货商品并调整超量商品？':'确认模拟结算这 '+validCount+' 件商品？'}}</strong>
            <div v-if="confirm==='checkout'" class="review-lines"><p v-for="i in selected" :key="i.id">{{i.title}} · {{i.specLabel}} × {{i.quantity}}</p></div>
+           <label class="measure" v-if="confirm==='checkout'"><input type="checkbox" v-model="measure"><span>允许本次广告效果统计<small>仅对近 7 天同账号核验过的广告商品，回传商品编号、模拟金额和匿名回执。可不选。</small></span></label>
            <div><button class="btn btn-outline" @click="confirm=''">取消</button>
            <button class="btn btn-accent" @click="submit">{{confirm==='checkout'?'确认模拟结算':'确认处理'}}</button></div>
           </section>
         </div>
       </template>
     </aside>
+    <QuickBuy v-if="nextBuy" :product="nextBuy.product" :prior="nextBuy" @added="historyOpen=false" @close="nextBuy=null"/>
   </div>
 </template>
 
 <style scoped>
+.buy-again{align-self:flex-start;padding:8px 13px;border-radius:20px;background:#f9ebe6;color:#a6301b;border:1px solid #f2d6ca;font-weight:650;cursor:pointer}
+.receipts-toggle{color:#1c5848;font-size:13px;border-radius:20px;padding:7px 10px;background:#edf5ef;white-space:nowrap}.order-stack{padding:20px;overflow:auto;background:#f8f7f4;flex:1}.order-stack p,.order-stack small,.measure small{display:block;font-size:12px;line-height:1.55;color:#646860;margin-top:5px}.order-stack article{border-radius:16px;background:#fff;border:1px solid #eeeae1;padding:16px;margin-top:12px}.order-stack article div{display:flex;align-items:center;justify-content:space-between;font-size:13px}.order-stack b{font-size:22px}.order-stack code{display:block;font-size:12px;color:#595b59;margin-top:12px;border-top:1px dashed #dadbd5;padding-top:10px}.measure{display:flex;gap:10px;background:#eff5f1;padding:10px;border-radius:12px;font-size:13px;cursor:pointer}.drawer .drawer-foot{overflow:auto;max-height:70vh}
+@media(max-width:440px){.drawer .head-right{gap:6px}.drawer .drawer-head{padding:14px 12px;flex-wrap:wrap;gap:6px}.drawer .head-title{gap:5px}.receipts-toggle{font-size:12px;padding:6px}}
+
 .pick-bar,.review-cart>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:8px}.pick-bar{font-size:13px;padding:12px 20px;background:#f7f6f3}.pick-bar label{display:flex;gap:8px;align-items:center}
 .drawer input[type=checkbox]{accent-color:#161616;cursor:pointer;flex:none;width:17px;height:17px;margin:0;align-self:center}
 .review-cart{display:grid;gap:12px;font-size:14px}.review-lines{max-height:20vh;overflow:auto;font-size:12px;line-height:1.8}.review-cart button{flex:1}
@@ -447,6 +499,14 @@ async function checkout() {
 }
 .sum-price { font-size: 22px; color: var(--accent); }
 .full { width: 100%; padding: 12px; }
+.receipt-tabs{display:flex;gap:5px;margin:15px 0;border-radius:12px;padding:4px;background:#ebe9e5}
+.receipt-tabs button,.receipts-toggle{appearance:none;border:0;cursor:pointer;font-family:inherit}
+.receipt-tabs button:hover{color:#135442}.receipt-tabs button{background:transparent;font-size:13px;flex:1;min-height:35px;color:#565854;border-radius:9px}
+.receipt-tabs button[aria-pressed=true]{color:#192623;background:white;box-shadow:0 1px 4px #18261919;font-weight:650}
+.receipt-lines{font-size:13px;line-height:1.6;margin-top:10px}
+.receipt-lines summary{cursor:pointer;color:#255c4b;background:#f0f6f3;border-radius:9px;padding:9px 12px;font-weight:600}
+.receipt-lines section{padding:12px 0;border-bottom:1px solid #eeeae1;overflow-wrap:anywhere}
+.receipt-lines section a{font-weight:650;font-size:14px}.receipt-lines section div{margin-top:6px;font-variant-numeric:tabular-nums}
 </style>
 
 <style scoped>

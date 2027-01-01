@@ -24,16 +24,16 @@ export function network(insert){
    for(let k=0;k<300;k++){
      const n=batch*300+k,i=n%4,j=Math.floor(n/4)%12,site='showpub'+(i+j)%6
      const filled=rand()>.12,visible=rand()<(.48+i*.075),clicked=visible&&rand()<(.055+j*.007)
-     const date='DATE_SUB(NOW(3),INTERVAL '+Math.floor(rand()*27*86400)+' SECOND)'
+     const date='DATE_SUB(NOW(3),INTERVAL '+(1800+Math.floor(rand()*27*86400))+' SECOND)'
      requests.push(`(SHA2('p1-show-${n}',256),'${site}','${site.toUpperCase()}_FEED',${filled?"(SELECT id FROM campaigns WHERE requestId='p1-sample-"+i+'-'+j+"')":"NULL"},'演示历史','showadv${i}','${site}',${70+((i+j)%6)*3},1,${j%2?360000:12500},${filled?(clicked?3:visible?2:1):0},${date})`)
    }
    sql.push('INSERT INTO sim_requests(token_hash,site,slot,campaign,reason,payer,payee,share_pct,share_version,unit_cost,stage,created) VALUES '+requests.join(',')+';')
  }
  const fields='token_hash,site,slot,campaign,reason,payer,payee,share_pct,share_version,unit_cost,created'
  sql.push('INSERT INTO requests('+fields+') SELECT '+fields+' FROM sim_requests;')
- for(const [i,kind] of ['DISPLAY','VIEWABLE','CLICK'].entries())sql.push("INSERT INTO events(request_id,kind,created) SELECT r.id,'"+kind+"',r.created FROM requests r JOIN sim_requests s ON s.token_hash=r.token_hash WHERE s.stage>"+i+";")
+ for(const [i,kind] of ['DISPLAY','VIEWABLE','CLICK'].entries())sql.push("INSERT INTO events(request_id,kind,created) SELECT r.id,'"+kind+"',r.created+INTERVAL "+(i*2)+" SECOND FROM requests r JOIN sim_requests s ON s.token_hash=r.token_hash WHERE s.stage>"+i+";")
  sql.push(`INSERT INTO ledger(request_id,campaign,site,kind,amount,income,fee,created)
- SELECT r.id,c.id,r.site,e.kind,r.unit_cost,r.unit_cost*r.share_pct DIV 100,r.unit_cost-(r.unit_cost*r.share_pct DIV 100),r.created
+ SELECT r.id,c.id,r.site,e.kind,r.unit_cost,r.unit_cost*r.share_pct DIV 100,r.unit_cost-(r.unit_cost*r.share_pct DIV 100),e.created
  FROM requests r JOIN campaigns c ON c.id=r.campaign JOIN events e ON e.request_id=r.id AND e.kind=IF(c.mode='CPC','CLICK','VIEWABLE')
  JOIN sim_requests s ON s.token_hash=r.token_hash WHERE s.stage>0;
  UPDATE campaigns c SET spent=(SELECT COALESCE(SUM(l.amount),0) FROM ledger l WHERE l.campaign=c.id) WHERE c.requestId LIKE 'p1-sample-%' AND c.advertiser REGEXP '^showadv[0-3]$';

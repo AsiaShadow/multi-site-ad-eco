@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, CATEGORY_LABELS, type HistoryItem, type Product } from '../api/client'
+import QuickBuy from '../components/QuickBuy.vue'
+import RecommendationEntry from '../components/RecommendationEntry.vue'
 import Icon from '../components/Icon.vue'
 import { isInCompare, toggleCompareItem } from '../stores/compare'
 import {
@@ -15,6 +17,18 @@ const route = useRoute()
 const router = useRouter()
 
 const products = ref<Product[]>([])
+const quick=ref<Product|null>(null)
+const paused=ref(false)
+function shiftHero(direction:number){
+ const n=heroSpotlights.value.length
+ if(n){activeIndex.value=(activeIndex.value+n+direction)%n;paused.value=true}
+}
+let startX=0,startY=0
+function startSwipe(e:TouchEvent){startX=e.touches[0].clientX;startY=e.touches[0].clientY}
+function endSwipe(e:TouchEvent){
+ const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY
+ if(Math.abs(dx)>46&&Math.abs(dx)>Math.abs(dy)*1.8)shiftHero(dx>0?-1:1)
+}
 const visibleCount=ref(20)
 const visibleProducts=computed(()=>products.value.slice(0,visibleCount.value))
 function showMore(){
@@ -72,13 +86,27 @@ const hasActiveFilters = computed(
   () =>
     category.value !== 'all' ||
     !!keyword.value ||
-    !!minPrice.value ||
-    !!maxPrice.value ||
+    minPrice.value!=='' ||
+    maxPrice.value!=='' ||
     sort.value !== 'default' ||
     inStockOnly.value
 )
 
+const invalidPrice=computed(()=>{
+  if([minPrice.value,maxPrice.value].some(x=>String(x)!==''&&!/^\d{1,8}(\.\d{1,2})?$/.test(String(x))))return '请填写非负价格，最多保留两位小数'
+  if(minPrice.value!==''&&maxPrice.value!==''&&Number(minPrice.value)>Number(maxPrice.value))return '最低价不能高于最高价'
+  return ''
+})
+const chips=computed(()=>{
+  const result:{key:string,label:string,clear:()=>void}[]=[]
+  if(keyword.value)result.push({key:'query',label:'搜索 · '+keyword.value,clear:()=>{keyword.value=''}})
+  if(category.value!=='all')result.push({key:'category',label:CATEGORY_LABELS[category.value]||category.value,clear:()=>{category.value='all'}})
+  if((minPrice.value!==''||maxPrice.value!=='')&&!invalidPrice.value)result.push({key:'price',label:'¥'+(minPrice.value||'0')+' — '+(maxPrice.value!==''?'¥'+maxPrice.value:'不限'),clear:()=>{minPrice.value='';maxPrice.value=''}})
+  if(inStockOnly.value)result.push({key:'stock',label:'有现货',clear:()=>{inStockOnly.value=false}})
+  return result
+})
 function syncFilters() {
+  if(invalidPrice.value){priceOpen.value=true;return}
   const query:Record<string,string>={}
   if(keyword.value)query.q=keyword.value
   if(category.value!=='all')query.category=category.value
@@ -166,7 +194,13 @@ async function handleQuickCart(p: Product, e: Event) {
     notify(p.status !== 'ON_SALE' ? '该商品已下架' : '该商品暂时缺货', 'info')
     return
   }
-  if(p.specsJson?.includes('"options"')){await router.push('/product/'+p.id);return}
+  if(p.specsJson?.includes('"options"')){
+    try{
+      const groups=JSON.parse(p.specsJson)
+      if(groups.length&&groups.every((g:any)=>Array.isArray(g.values)&&g.values.length)){quick.value=p;return}
+    }catch{}
+    await router.push('/product/'+p.id);return
+  }
   if (session.me.id <= 0) {
     session.authOpen = true
     notify('请先登录后加入购物袋', 'info')
@@ -232,6 +266,7 @@ watch(
   () => route.fullPath,
   () => {
     if(route.name!=='home')return
+    quick.value=null
     visibleCount.value=Number(history.state?.catalogSize)||20
     const q=route.query
     keyword.value = typeof q.q === 'string' ? q.q : ''
@@ -250,6 +285,7 @@ watch(
 watch(
   () => session.me.id,
   () => {
+    quick.value=null
     if (session.loaded) loadProducts()
   }
 )
@@ -257,7 +293,7 @@ watch(
 let heroTimer: number | null = null
 onMounted(() => {
   heroTimer = window.setInterval(() => {
-    if (!document.hidden && !hovering.value && heroSpotlights.value.length && !document.querySelector('.hero-stage:focus-within') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if (!paused.value && !quick.value && !document.hidden && !hovering.value && heroSpotlights.value.length && !document.querySelector('.hero-stage:focus-within') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       activeIndex.value = (activeIndex.value + 1) % heroSpotlights.value.length
   }, 6000)
 })
@@ -268,10 +304,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="home-page">
+    <QuickBuy v-if="quick" :product="quick" @close="quick=null"/>
     <!-- Boutique Editorial Flagship Hero (compact on mobile so products remain in first screen) -->
     <section v-if="!hasActiveFilters && activeHero" class="hero-wrap" @mouseenter="hovering=true" @mouseleave="hovering=false">
       <div class="container">
-        <div class="hero-stage">
+        <div class="hero-stage" @keydown.left.prevent="shiftHero(-1)" @keydown.right.prevent="shiftHero(1)">
+          <button class="pause-cover" type="button" v-if="heroSpotlights.length>1" :aria-label="paused?'继续轮播':'暂停轮播'" @click="paused=!paused">{{paused?'▶':'Ⅱ'}}</button>
           <div class="hero-copy">
             <span class="hero-kicker">{{ activeHero.tag }}</span>
             <h1>{{ activeHero.title }}</h1>
@@ -312,7 +350,7 @@ onBeforeUnmount(() => {
                 type="button"
                 :class="['sw-item', { active: idx === activeIndex }]"
                 :aria-selected="idx === activeIndex"
-                @click="activeIndex = idx"
+                @click="activeIndex = idx;paused=true"
               >
                 <span class="sw-idx num">0{{ idx + 1 }}</span>
                 <span class="sw-label">{{ item.shortLabel }}</span>
@@ -320,13 +358,17 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <router-link :to="`/product/${activeHero.id}`" class="hero-visual">
+          <router-link :to="`/product/${activeHero.id}`" class="hero-visual" @touchstart.passive="startSwipe" @touchend.passive="endSwipe">
             <img :src="activeHero.img" :alt="activeHero.title" class="hero-img" @error="onImgError" />
             <div class="hero-vignette"></div>
           </router-link>
         </div>
       </div>
     </section>
+
+    <div v-if="!hasActiveFilters" class="container">
+      <RecommendationEntry />
+    </div>
 
     <!-- Recently Viewed Revisit Shelf (supports price, lastPrice delta & visits count) -->
     <section v-if="recentAvailable.length > 0 && !keyword" class="container recent-sec">
@@ -409,7 +451,7 @@ onBeforeUnmount(() => {
               v-model="minPrice"
               type="number"
               min="0"
-              class="mini-input"
+              class="mini-input" step="0.01" inputmode="decimal" :aria-invalid="!!invalidPrice" @keydown.enter.prevent="syncFilters"
               placeholder="最低价"
               aria-label="最低价"
               @change="syncFilters"
@@ -419,7 +461,7 @@ onBeforeUnmount(() => {
               v-model="maxPrice"
               type="number"
               min="0"
-              class="mini-input"
+              class="mini-input" step="0.01" inputmode="decimal" :aria-invalid="!!invalidPrice" @keydown.enter.prevent="syncFilters"
               placeholder="最高价"
               aria-label="最高价"
               @change="syncFilters"
@@ -450,14 +492,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div class="filter-note" role="alert" v-if="invalidPrice">
+        {{invalidPrice}}
+        <button v-if="invalidPrice==='最低价不能高于最高价'" @click="applyPricePreset(String(maxPrice),String(minPrice))">交换价格</button>
+        <button @click="applyPricePreset('','')">清空价格</button>
+      </div>
+      <div class="choice-chips" v-if="chips.length&&!invalidPrice" aria-label="已选条件">
+        <button v-for="chip in chips" :key="chip.key" :aria-label="'移除条件 '+chip.label" @click="chip.clear();syncFilters()">
+          <span>{{chip.label}}</span><span aria-hidden="true">×</span>
+        </button>
+      </div>
       <nav aria-label="新品系列" class="collections" v-if="!hasActiveFilters&&collections.length">
         <strong>新品系列</strong>
         <router-link v-for="t in collections" :key="t.name" :to="{path:'/',query:{q:t.name}}">
           <img :src="t.img" alt=""/>{{t.name}}
         </router-link>
       </nav>
-      <div class="result-bar">
-        <span v-if="keyword">
+      <div class="result-bar" role="status">
+        <span v-if="invalidPrice">修改价格后更新结果</span>
+        <span v-else-if="loading">正在筛选商品…</span>
+        <span v-else-if="keyword">
           关键词 “<strong>{{ keyword }}</strong>” 共找到 <strong class="num">{{ products.length }}</strong> 件严选商品
         </span>
         <span v-else>
@@ -1062,4 +1116,13 @@ onBeforeUnmount(() => {
   .cat-badge{top:6px;left:6px}
 }
 @media(max-width:355px){.card-acts button svg{display:none}.hero-copy h1{font-size:17px}.prod-body{padding:7px}}
+.choice-chips,.filter-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 0;font-size:13px}
+.choice-chips button,.filter-note button{display:inline-flex;align-items:center;gap:9px;max-width:100%;background:#fff;border:1px solid #d7d5cf;border-radius:20px;color:var(--ink);padding:6px 12px;min-height:33px}
+.choice-chips button:hover,.choice-chips button:focus-visible{background:#1a1c1d;color:#fff}
+.choice-chips span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:45vw}
+.filter-note{padding:12px 16px;border-radius:12px;background:#fff2ea;color:#963711}
+.mini-input[aria-invalid=true]{border-color:#c54324}
+@media(max-width:600px){.choice-chips{flex-wrap:nowrap;overflow:auto;scrollbar-width:none}.choice-chips button{flex-shrink:0;min-height:36px}}
+.hero-stage{position:relative}.pause-cover{position:absolute;right:16px;top:16px;z-index:3;display:grid;place-content:center;width:36px;height:36px;border:1px solid #fff7;background:#14141691;color:#fff;border-radius:50%;font-weight:700;backdrop-filter:blur(8px)}.pause-cover:hover{background:#141416dc}.hero-visual{touch-action:pan-y pinch-zoom}
+@media(max-width:600px){.pause-cover{right:10px;top:10px}.prod-card .prod-foot{gap:6px}.prod-card .card-acts button{min-height:36px}.prod-card .fav-btn{width:34px;height:34px}}
 </style>

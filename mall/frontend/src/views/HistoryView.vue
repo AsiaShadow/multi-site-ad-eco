@@ -10,6 +10,7 @@ import {
   toggleCompareItem
 } from '../stores/compare'
 import { notify, openPrivacyPanel, refreshHistorySummary, session } from '../stores/session'
+import { canRecommend, revokeRecommendation } from '../stores/recommendation'
 
 const items = ref<HistoryItem[]>([])
 const paused = ref(false)
@@ -26,6 +27,8 @@ function clearKeyword() {
 }
 const onlyPriceDrop = ref(false)
 const clearConfirmOpen = ref(false)
+const clearRecommendations = ref(false)
+watch(clearConfirmOpen,()=>{ clearRecommendations.value=false })
 const choosing = ref(false)
 const selected = ref<number[]>([])
 const processing = ref(false)
@@ -149,15 +152,29 @@ async function deleteItem(id: number) {
 }
 
 async function clearAll() {
+  if (processing.value) return
+  processing.value = true
+  const uid=session.me.id
+  const revoke=clearRecommendations.value
   try {
     await api.postHistory({ action: 'clear' })
+    if (uid!==session.me.id) return
     items.value = []
     clearConfirmOpen.value = false
-    await refreshHistorySummary()
-    notify('已清空全部浏览足迹', 'success')
+    void refreshHistorySummary()
+    if (!revoke) {
+      notify('已清空全部浏览足迹', 'success')
+    } else {
+      try {
+        const result=await revokeRecommendation()
+        notify(result.pending ? '足迹已清空，商城已停止发送，平台正在同步撤回。' : '足迹已清空，已撤回自动和单件商品推荐。',result.pending?'info':'success')
+      } catch {
+        notify('足迹已清空，请在隐私与推荐中确认撤回状态。','error')
+      }
+    }
   } catch (e: any) {
     notify(e.message || '清空失败', 'error')
-  }
+  } finally { processing.value=false }
 }
 
 async function togglePause() {
@@ -309,7 +326,7 @@ watch(() => session.me.id, loadHistory)
       </div>
       <div v-if="paused" class="pause-notice">
         <Icon name="alert" :size="15" />
-        <span>当前已暂停记录新足迹，你仍可随时查看、回访、对比或删除既有历史。</span>
+        <span>已暂停记录本站新足迹。合作网站的自动推荐请在「隐私与推荐设置」中单独管理。</span>
       </div>
 
       <!-- Unified Compare Status Bar (Synced with Home / Detail / Favorites) -->
@@ -430,6 +447,10 @@ watch(() => session.me.id, loadHistory)
         <div class="modal-sm card" role="dialog" aria-modal="true">
           <h3>{{ choosing ? '删除这 '+selected.length+' 件商品所有日期的足迹？' : '确认清空全部足迹？' }}</h3>
           <p>删除后无法恢复。收藏夹、购物袋和对比栏会保留。</p>
+          <label v-if="canRecommend && !choosing" class="clear-recommendations">
+            <input id="clearRecommendations" type="checkbox" v-model="clearRecommendations" :disabled="processing">
+            同时撤回此浏览器的自动和单件商品推荐
+          </label>
           <div class="m-ops">
             <button type="button" class="btn btn-outline btn-sm" @click="clearConfirmOpen = false">取消</button>
             <button type="button" class="btn btn-accent btn-sm" @click="choosing ? deleteSelected() : clearAll()" :disabled="processing">{{ choosing ? '确认删除' : '确认清空' }}</button>
@@ -633,6 +654,8 @@ watch(() => session.me.id, loadHistory)
 .modal-sm { width: 100%; max-width: 380px; padding: 22px; }
 .modal-sm h3 { font-size: 18px; margin-bottom: 8px; }
 .modal-sm p { font-size: 13px; color: var(--ink-2); margin-bottom: 18px; }
+.clear-recommendations { display:flex; align-items:center; gap:8px; cursor:pointer; margin:-5px 0 18px; font-size:13px }
+.clear-recommendations input { width:17px; height:17px; flex:none; accent-color:var(--emerald) }
 .m-ops { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 1040px) { .hist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

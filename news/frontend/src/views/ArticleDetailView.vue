@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { CHANNEL_LABELS, newsApi, type Article } from '../api/client'
+import { getReadMemory, saveReadMemory } from '../api/readMemory'
 import ReadingNav from '../components/ReadingNav.vue'
 import FollowButton from '../components/FollowButton.vue'
 import AdSlotCard from '../components/AdSlotCard.vue'
@@ -9,6 +10,11 @@ import NewsIcon from '../components/NewsIcon.vue'
 import { newsSession, notify, recordArticleVisit, refreshHistorySummary } from '../stores/session'
 
 type FontSizeKey = 'sm' | 'md' | 'lg'
+type TypefaceKey = 'sans' | 'serif'
+interface ReadingSpot {
+  pct: number
+  scrollY: number
+}
 
 const route = useRoute()
 const article = ref<Article | null>(null)
@@ -20,12 +26,67 @@ const readProgress = ref(0)
 const bookmarkBanner = ref(false)
 const prose=ref<HTMLElement>()
 const focused=ref(false)
+const scrolledPastHeader=ref(false)
+const resumeNoticePct=ref(0)
+const returnSpot=ref<ReadingSpot | null>(null)
+let pendingRestorePct=0
+let userHasScrolledManually=false
+let programmaticScrollUntil=0
+let lastLocalSavedPct=-1
 let loadVersion=0
+
+const remainingMinutes = computed(() => {
+  const total = article.value?.readMinutes || 0
+  if (total <= 0) return 0
+  if (readProgress.value >= 96) return 0
+  return Math.max(1, Math.ceil((total * (100 - readProgress.value)) / 100))
+})
+
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+}
+
+function captureReturnSpot() {
+  if (window.scrollY > 260 && readProgress.value >= 12) {
+    returnSpot.value = { pct: readProgress.value, scrollY: window.scrollY }
+  }
+}
+
+function returnToLastSpot() {
+  const spot = returnSpot.value
+  if (!spot) return
+  const targetY = spot.scrollY > 0 ? spot.scrollY : Math.round((spot.pct * readingLength()) / 100)
+  programmaticScrollUntil = Date.now() + 700
+  window.scrollTo({ top: targetY, behavior: scrollBehavior() })
+  returnSpot.value = null
+  resumeNoticePct.value = 0
+}
+
+function restartFromTop() {
+  captureReturnSpot()
+  resumeNoticePct.value = 0
+  pendingRestorePct = 0
+  programmaticScrollUntil = Date.now() + 700
+  window.scrollTo({ top: 0, behavior: scrollBehavior() })
+}
+
+function onCoverLoaded() {
+  if (pendingRestorePct > 5 && pendingRestorePct < 98 && !userHasScrolledManually && prose.value) {
+    programmaticScrollUntil = Date.now() + 400
+    window.scrollTo({ top: Math.round((pendingRestorePct * readingLength()) / 100), behavior: 'instant' })
+    updateProgress()
+  }
+}
+
 async function share(){
  try{await navigator.clipboard.writeText(location.href);notify('已复制报道链接','success')}
  catch{notify('请复制地址栏中的报道链接','info')}
 }
-function backTop(){window.scrollTo({top:0,behavior:'smooth'})}
+function backTop(){
+ captureReturnSpot()
+ programmaticScrollUntil = Date.now() + 700
+ window.scrollTo({top:0,behavior:scrollBehavior()})
+}
 let readTimer: number | null = null
 let historyQualified = false
 let lastSavedPct = -1
@@ -47,10 +108,35 @@ function flushReadingProgress(force = false) {
   recordArticleVisit(article.value.id,pct,activeEpoch).then(()=>{if(force&&activeEpoch===newsSession.historyEpoch)refreshHistorySummary()})
 }
 
-const savedFont = (localStorage.getItem('tidenews-font') as FontSizeKey) || 'md'
+function setting(key:string){
+  try{return localStorage.getItem('tidenews-'+key)}catch{return null}
+}
+const savedFont = (setting('font') as FontSizeKey) || 'md'
+const savedTypeface = (setting('typeface') as TypefaceKey) || 'sans'
+const contrast=ref(setting('contrast')==='strong')
+const typeface=ref<TypefaceKey>(savedTypeface === 'serif' ? 'serif' : 'sans')
+function holdPosition(){
+  const anchor=Array.from(prose.value?.children||[]).find(x=>x.getBoundingClientRect().bottom>100)
+  const top=anchor?.getBoundingClientRect().top
+  nextTick(()=>{
+    if(anchor&&top!==undefined&&top<window.innerHeight)window.scrollBy({top:anchor.getBoundingClientRect().top-top,behavior:'instant'})
+    updateProgress()
+  })
+}
+function changeContrast(){
+  holdPosition()
+  contrast.value=!contrast.value
+  try{localStorage.setItem('tidenews-contrast',contrast.value?'strong':'normal')}catch{}
+}
+function toggleTypeface(){
+  holdPosition()
+  typeface.value = typeface.value === 'serif' ? 'sans' : 'serif'
+  try{localStorage.setItem('tidenews-typeface',typeface.value)}catch{}
+}
 const fontSize = ref<FontSizeKey>(['sm', 'md', 'lg'].includes(savedFont) ? savedFont : 'md')
 
 function setFont(size: FontSizeKey) {
+  holdPosition()
   fontSize.value = size
   try {
     localStorage.setItem('tidenews-font', size)
@@ -64,9 +150,37 @@ function readingLength(){
   const bottom=prose.value.getBoundingClientRect().bottom+window.scrollY
   return Math.max(1,bottom-window.innerHeight+48)
 }
+function persistLocalProgress(force = false) {
+  if (!article.value || newsSession.historyPaused) return
+  const pct = readProgress.value
+  if (!force && Math.abs(pct - lastLocalSavedPct) < 4 && pct < 95) return
+  if (pct < 4 && window.scrollY < 160) return
+  lastLocalSavedPct = pct
+  saveReadMemory(
+    newsSession.me.id,
+    {
+      id: article.value.id,
+      title: article.value.title,
+      channel: article.value.channel,
+      pct,
+      scrollY: window.scrollY
+    },
+    newsSession.historyPaused
+  )
+}
+
 function updateProgress(){
   if(!prose.value||loading.value||document.hidden)return
+  if(Date.now()>programmaticScrollUntil){
+    userHasScrolledManually=true
+    pendingRestorePct=0
+  }
+  scrolledPastHeader.value=window.scrollY>220
   readProgress.value=Math.min(100,Math.max(0,Math.round(100*window.scrollY/readingLength())))
+  if(returnSpot.value && Math.abs(window.scrollY - returnSpot.value.scrollY) < 120){
+    returnSpot.value=null
+  }
+  persistLocalProgress()
   if(readProgress.value>=25&&!historyQualified){
     historyQualified=true
     flushReadingProgress(true)
@@ -76,9 +190,16 @@ async function load(id:number){
   const version=++loadVersion
   clearReadTimer()
   flushReadingProgress(true)
+  persistLocalProgress(true)
   historyQualified=false
   lastSavedPct=-1
+  lastLocalSavedPct=-1
   readProgress.value=0
+  scrolledPastHeader.value=false
+  resumeNoticePct.value=0
+  returnSpot.value=null
+  pendingRestorePct=0
+  userHasScrolledManually=false
   activeEpoch=newsSession.historyEpoch
   loading.value=true
   article.value=null
@@ -93,9 +214,20 @@ async function load(id:number){
     await nextTick()
     if(version!==loadVersion)return
     const saved=newsSession.recentHistory.find(h=>h.id===id&&h.available)
-    const pct=route.query.fromStart==='1'?0:Number(route.query.pos||saved?.position||0)
-    if(pct>5&&pct<98){
-      window.scrollTo({top:Math.round(pct*readingLength()/100),behavior:'instant'})
+    const localSaved=newsSession.historyPaused?null:getReadMemory(newsSession.me.id,id)
+    const candidatePct=Math.max(Number(route.query.pos||0), saved?.position||0, localSaved?.pct||0)
+    if(route.query.fromStart==='1'){
+      if(candidatePct>5 && candidatePct<96){
+        returnSpot.value={pct:candidatePct,scrollY:localSaved?.scrollY||0}
+      }
+    }else if(candidatePct>5&&candidatePct<98){
+      pendingRestorePct=candidatePct
+      programmaticScrollUntil=Date.now()+400
+      const targetY=localSaved&&Math.abs(localSaved.pct-candidatePct)<=2&&localSaved.scrollY>120
+        ? localSaved.scrollY
+        : Math.round(candidatePct*readingLength()/100)
+      window.scrollTo({top:targetY,behavior:'instant'})
+      resumeNoticePct.value=candidatePct
     }
     updateProgress()
     armTimer()
@@ -103,7 +235,7 @@ async function load(id:number){
 }
 function armTimer(){
   clearReadTimer()
-  if(document.hidden){flushReadingProgress(true);return}
+  if(document.hidden){flushReadingProgress(true);persistLocalProgress(true);return}
   if(!article.value||!newsSession.me.id||newsSession.historyPaused||historyQualified)return
   readTimer=window.setTimeout(()=>{
     if(!document.hidden){historyQualified=true;flushReadingProgress(true)}
@@ -176,6 +308,7 @@ onBeforeUnmount(()=>{
   loadVersion++
   clearReadTimer()
   flushReadingProgress(true)
+  persistLocalProgress(true)
   window.removeEventListener('scroll',updateProgress)
   window.removeEventListener('resize',updateProgress)
   document.removeEventListener('visibilitychange',armTimer)
@@ -188,11 +321,18 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
 
 <template>
   <!-- 顶部实时阅读进度条 -->
-  <div class="read-progress-track" aria-hidden="true">
+  <div
+    class="read-progress-track"
+    role="progressbar"
+    aria-label="文章阅读进度"
+    :aria-valuenow="readProgress"
+    aria-valuemin="0"
+    aria-valuemax="100"
+  >
     <div class="read-progress-bar" :style="{ width: readProgress + '%' }"></div>
   </div>
 
-  <div :class="['container','article-page',{focus:focused}]">
+  <div :class="['container','article-page',{focus:focused,contrast}]">
     <div v-if="loading" class="card box">正在加载文章全文…</div>
     <div v-else-if="errorMsg || !article" class="card box">
       <NewsIcon name="alert" :size="26" />
@@ -205,6 +345,7 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
         <button class="btn" :aria-pressed="focused" @click="focused=!focused"><NewsIcon name="type"/> {{focused?'标准阅读':'专注阅读'}}</button>
         <button class="btn" :aria-pressed="!!article.bookmarked" @click="handleBookmark"><NewsIcon :name="article.bookmarked?'bookmark-fill':'bookmark'"/> {{article.bookmarked?'已收藏':'收藏'}}</button>
         <button class="btn" @click="share"><NewsIcon name="external"/>分享</button>
+        <button v-if="returnSpot" class="btn return-rail-btn" @click="returnToLastSpot">返回 {{ returnSpot.pct }}%</button>
         <button class="btn" @click="backTop">回到顶部 ↑</button>
       </aside>
       <article class="card prose-card">
@@ -216,14 +357,39 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
             <FollowButton :topic="article.channel"/>
           </div>
 
-          <div class="reader-tools" aria-label="正文字号调节">
+          <div class="reader-tools" aria-label="阅读样式">
             <span class="rt-label"><NewsIcon name="type" :size="13" /> 字号</span>
             <div class="font-seg">
-              <button :class="['f-btn', { active: fontSize === 'sm' }]" @click="setFont('sm')">小</button>
-              <button :class="['f-btn', { active: fontSize === 'md' }]" @click="setFont('md')">标准</button>
-              <button :class="['f-btn', { active: fontSize === 'lg' }]" @click="setFont('lg')">大</button>
+              <button class="f-btn" :class="{active:fontSize==='sm'}" :aria-pressed="fontSize==='sm'" @click="setFont('sm')">小</button>
+              <button class="f-btn" :class="{active:fontSize==='md'}" :aria-pressed="fontSize==='md'" @click="setFont('md')">标准</button>
+              <button class="f-btn" :class="{active:fontSize==='lg'}" :aria-pressed="fontSize==='lg'" @click="setFont('lg')">大</button>
             </div>
-            <span class="pct-pill">已读 {{ readProgress }}%</span>
+            <button
+              class="line-space"
+              type="button"
+              :aria-pressed="typeface === 'serif'"
+              aria-label="切换正文衬线字体"
+              @click="toggleTypeface"
+            >
+              {{ typeface === 'serif' ? '黑体' : '衬线' }}
+            </button>
+            <button class="line-space" type="button" :aria-pressed="contrast" @click="changeContrast" aria-label="增强正文对比度">高对比</button>
+            <span class="pct-pill">
+              已读 {{ readProgress }}%<template v-if="article.readMinutes"> · {{ readProgress >= 96 ? '已读完' : `约剩 ${remainingMinutes} 分钟` }}</template>
+            </span>
+          </div>
+        </div>
+
+        <div v-if="resumeNoticePct > 0" class="resume-banner" role="status" aria-live="polite">
+          <div class="rb-copy">
+            <NewsIcon name="clock" :size="14" />
+            <span>已回到上次阅读位置（约 {{ resumeNoticePct }}%）</span>
+          </div>
+          <div class="rb-acts">
+            <button type="button" class="rb-btn" @click="restartFromTop">从头阅读</button>
+            <button type="button" class="rb-close" aria-label="关闭提示" @click="resumeNoticePct = 0">
+              <NewsIcon name="close" :size="13" />
+            </button>
           </div>
         </div>
 
@@ -239,11 +405,19 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
         </div>
 
         <figure class="cover-fig">
-          <img :src="article.coverImage" :alt="article.title" />
+          <img :src="article.coverImage" :alt="article.title" @load="onCoverLoaded" />
         </figure>
 
-        <ReadingNav :key="article.id" :article="article" :prose="prose" @resize="updateProgress"/>
-        <div ref="prose" :class="['art-content', `fs-${fontSize}`]" v-html="article.content"></div>
+        <ReadingNav
+          :key="article.id"
+          :article="article"
+          :prose="prose"
+          :return-pct="returnSpot?.pct || 0"
+          @resize="updateProgress"
+          @before-jump="captureReturnSpot"
+          @return-last="returnToLastSpot"
+        />
+        <div ref="prose" :class="['art-content', `fs-${fontSize}`, { serif: typeface === 'serif' }]" v-html="article.content"></div>
 
         <div class="tag-row">
           <router-link v-for="t in article.tagList" :key="t" class="tag" :to="{path:'/',query:{topic:t}}"># {{t}}</router-link>
@@ -320,6 +494,32 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
         </div>
       </section>
     </div>
+
+    <!-- 移动端底部轻量阅读进度与定位条 -->
+    <div v-if="article && (scrolledPastHeader || returnSpot)" class="mob-read-bar" role="region" aria-label="移动端阅读控制">
+      <div class="mob-read-prog">
+        <span class="mob-pct">已读 {{ readProgress }}%</span>
+        <span class="mob-bar-track"><i :style="{ width: readProgress + '%' }"></i></span>
+      </div>
+      <div class="mob-read-acts">
+        <button v-if="returnSpot" type="button" class="mob-chip accent" @click="returnToLastSpot">
+          返回 {{ returnSpot.pct }}%
+        </button>
+        <button v-else type="button" class="mob-chip" @click="backTop">回顶部 ↑</button>
+        <button type="button" class="mob-chip" :aria-pressed="focused" @click="focused = !focused">
+          {{ focused ? '标准' : '专注' }}
+        </button>
+        <button
+          type="button"
+          class="mob-chip"
+          :aria-pressed="!!article.bookmarked"
+          :aria-label="article.bookmarked ? '取消收藏' : '收藏'"
+          @click="handleBookmark"
+        >
+          <NewsIcon :name="article.bookmarked ? 'bookmark-fill' : 'bookmark'" :size="14" />
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -395,11 +595,65 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
 .meta-i { display: inline-flex; align-items: center; gap: 4px; }
 .cover-fig { margin: 22px 0; border-radius: 12px; overflow: hidden; }
 .cover-fig img { width: 100%; max-height: 440px; object-fit: cover; }
-.art-content { color: #242429; transition: font-size 0.16s ease; }
+.art-content { color: #242429; text-wrap: pretty; }
+.art-content.serif { font-family: var(--serif); letter-spacing: 0.015em; }
 .art-content.fs-sm { font-size: 15px; line-height: 1.85; }
 .art-content.fs-md { font-size: 17px; line-height: 1.94; }
 .art-content.fs-lg { font-size: 19.5px; line-height: 2.02; }
-.art-content :deep(p) { margin-bottom: 18px; }
+.art-content :deep(p) { margin-bottom: 1.15em; }
+.art-content :deep(h2) { font-family: var(--serif); font-size: 1.28em; font-weight: 800; line-height: 1.4; color: var(--ink); margin: 1.8em 0 0.7em; padding-left: 11px; border-left: 3px solid var(--crimson); }
+.art-content :deep(h3) { font-size: 1.12em; font-weight: 700; line-height: 1.45; color: var(--ink); margin: 1.45em 0 0.55em; }
+.art-content :deep(blockquote) { margin: 1.3em 0; padding: 12px 16px; border-left: 3px solid #cbd5e1; background: #f8f9fb; color: var(--ink-2); border-radius: 0 8px 8px 0; }
+.art-content :deep(ul), .art-content :deep(ol) { margin: 0 0 1.2em; padding-left: 1.4em; }
+.art-content :deep(li) { margin-bottom: 0.45em; }
+.art-content :deep(img) { max-width: 100%; height: auto; border-radius: 8px; margin: 1.1em 0; }
+.art-content :deep(hr) { border: 0; border-top: 1px solid var(--border); margin: 1.8em 0; }
+
+.resume-banner {
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #fff5f3;
+  border: 1px solid #f4cbc5;
+  color: #8f221b;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rb-copy { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.rb-acts { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.rb-btn {
+  border: 1px solid #e6ada5;
+  background: #fff;
+  color: #9c211a;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rb-btn:hover { background: #ffe8e5; }
+.rb-close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: #9c211a;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.rb-close:hover { background: rgba(156, 33, 26, 0.1); }
+.return-rail-btn {
+  color: var(--crimson) !important;
+  background: #fff1ef !important;
+  border: 1px solid #f4c6c0 !important;
+}
+.mob-read-bar { display: none; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; }
 .tag { font-size: 12px; color: var(--ink-2); background: var(--surface-soft); padding: 4px 10px; border-radius: 6px; }
 .bm-feedback {
@@ -472,19 +726,67 @@ watch(()=>[route.params.id,newsSession.loaded,newsSession.me.id],()=>{
 .art-meta{font-size:14px;gap:10px 20px;border-bottom:0;padding-bottom:0}
 .cover-fig{aspect-ratio:1.98;border-radius:8px;margin:25px 0}.cover-fig img{height:100%;max-height:none}
 .art-content.fs-md{font-size:18px;line-height:2}.art-content.fs-lg{font-size:21px;line-height:2}
-.tag:hover{color:var(--crimson)}.focus .prose-card{background:#fbf7ed;padding:26px 34px;border-radius:12px}
+.tag:hover{color:var(--crimson)}.focus .prose-card{background:#fbf7ed;padding:26px 34px;border-radius:12px;--nav-surface:#fbf7edfa}
 .focus .art-content{font-family:var(--serif)}.focus .art-summary{background:transparent}
+.focus .art-content :deep(blockquote){background:#f3ede0;border-left-color:#d1b98f}
+.f-btn:focus-visible,.line-space:focus-visible,.rb-btn:focus-visible,.rb-close:focus-visible,.mob-chip:focus-visible{outline:2px solid var(--crimson);outline-offset:2px}
 @media(max-width:1150px){
  .tools{position:static;flex-direction:row;justify-content:space-between;gap:4px}
  .tools .btn{font-size:13px;padding:9px 12px}
 }
 @media(max-width:610px){
- .article-page{padding-top:16px}.detail-wrap{gap:12px}.article-topbar{gap:10px;margin-bottom:10px}
+ .article-page{padding-top:16px;padding-bottom:72px}.detail-wrap{gap:12px}.article-topbar{gap:10px;margin-bottom:10px}
  .tools .btn{padding:7px;font-size:12px}.tools .btn:last-child{display:none}
  .reader-tools{gap:5px}.art-title{font-size:24px;line-height:1.47}
  .art-summary{font-size:15px;padding:10px 12px}.art-meta{font-size:12px;gap:5px 10px}
  .cover-fig{aspect-ratio:1.6;margin:16px 0}
  .focus .prose-card{padding:12px}.art-content.fs-md{font-size:17px;line-height:1.9}
  .art-content.fs-lg{font-size:19px}.art-meta time{order:3}
+ .mob-read-bar{
+  position:fixed;
+  left:10px;
+  right:10px;
+  bottom:max(10px, env(safe-area-inset-bottom));
+  z-index:45;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 11px;
+  border-radius:12px;
+  background:rgba(255,255,255,0.96);
+  border:1px solid var(--border-strong);
+  box-shadow:0 10px 28px rgba(16,24,40,0.16);
+  backdrop-filter:blur(10px);
+ }
+ .mob-read-prog{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+ .mob-pct{font-size:11.5px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+ .mob-bar-track{flex:1;max-width:72px;height:4px;border-radius:999px;background:var(--surface-soft);overflow:hidden}
+ .mob-bar-track i{display:block;height:100%;background:var(--crimson)}
+ .mob-read-acts{display:flex;align-items:center;gap:5px;flex-shrink:0}
+ .mob-chip{
+  height:28px;
+  padding:0 9px;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:#fff;
+  color:var(--ink-2);
+  font-size:11.5px;
+  font-weight:600;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  white-space:nowrap;
+ }
+ .mob-chip.accent,.mob-chip[aria-pressed=true]{background:#fff1ef;color:var(--crimson);border-color:#f4c6c0}
 }
+.reader-tools{flex-wrap:wrap}
+.line-space{min-height:32px;padding:4px 10px;border-radius:8px;border:1px solid #dfe1e5;background:white;color:#445268;font-size:13px;cursor:pointer}
+.line-space[aria-pressed=true]{background:#fff3f0;color:#9c211a;border-color:#e1b6b1}
+.contrast .art-content,.contrast .art-content :deep(p){color:#030712;font-weight:550}
+.contrast .art-summary,.contrast .art-meta,.contrast .art-meta strong{color:#101827}
+.contrast .art-content :deep(a){text-decoration:underline;color:#782425}
+.art-content{transition:none}
+@media(max-width:600px){.reader-tools{width:100%;row-gap:8px}.reader-tools .rt-label{display:none}.reader-tools .pct-pill{margin-left:auto}}
 </style>

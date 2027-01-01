@@ -69,4 +69,8 @@ onMounted(() => {
 @media (min-width: 901px) {
   .toasts { bottom: 20px; }
 }
+.toast:not(:has(.toast-act)){pointer-events:none}
+:global(body:has(.pq-shell) .toasts){top:calc(env(safe-area-inset-top) + 14px);bottom:auto;right:auto;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;pointer-events:none}
+:global(body:has(.pq-shell) .toasts .toast:not(:last-child):not(:has(.toast-act))){display:none}
+.toast-act{pointer-events:auto}
 </style>

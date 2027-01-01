@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api, CATEGORY_LABELS, type Product } from '../api/client'
 import Icon from '../components/Icon.vue'
 import { isInCompare, toggleCompareItem } from '../stores/compare'
-import { notify, refreshCart, reportBehaviorIfAllowed, session } from '../stores/session'
+import QuickBuy from '../components/QuickBuy.vue'
+import { notify, session } from '../stores/session'
 
 const items = ref<Product[]>([])
 const loading = ref(false)
@@ -24,53 +25,61 @@ const categories = [
   { key: 'outdoor', label: '山野露营' }
 ]
 
+const availableOnly=ref(false),sort=ref('latest'),issue=ref(''),pending=ref(0),buy=ref<Product|null>(null)
+const stocked=(p:Product)=>p.status==='ON_SALE'&&p.stock>0
+let generation=0
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return items.value.filter((p) => {
+    if(availableOnly.value&&!stocked(p))return false
     if (category.value !== 'all' && p.category !== category.value) return false
     if (kw && !p.title.toLowerCase().includes(kw) && !(p.subtitle || '').toLowerCase().includes(kw)) return false
     return true
-  })
+  }).sort((a,b)=>sort.value==='low'?a.price-b.price:sort.value==='high'?b.price-a.price:0)
 })
 
 async function load() {
+  const version=++generation
+  issue.value='';loading.value=false
   if (session.me.id <= 0) {
     items.value = []
     return
   }
   loading.value = true
   try {
-    items.value = await api.listFavorites()
+    const rows=await api.listFavorites()
+    if(version===generation)items.value=rows
   } catch (e: any) {
-    notify(e.message || '加载收藏失败', 'error')
+    if(version===generation)issue.value=e.message||'无法读取收藏夹'
   } finally {
-    loading.value = false
+    if(version===generation)loading.value = false
   }
 }
 
 async function removeFav(p: Product) {
-  try {
-    await api.toggleFavorite(p.id)
-    items.value = items.value.filter((i) => i.id !== p.id)
-    notify('已移出收藏夹', 'info')
-  } catch (e: any) {
-    notify(e.message || '操作失败', 'error')
-  }
+  if(pending.value)return
+  const v=generation
+  pending.value=p.id
+  try{
+    const state=await api.toggleFavorite(p.id)
+    if(v!==generation)return
+    if(!state.favorited)items.value=items.value.filter(i=>i.id!==p.id)
+    notify(state.favorited?'收藏状态已更新':'已移出收藏夹','info')
+  }catch(e:any){if(v===generation)notify(e.message||'移除失败','error')}
+  finally{if(v===generation)pending.value=0}
 }
-
 async function quickCart(p: Product) {
-  if (p.status !== 'ON_SALE' || p.stock <= 0) {
-    notify(p.status !== 'ON_SALE' ? '该商品已下架' : '该商品暂时缺货', 'info')
-    return
-  }
-  try {
-    await api.addToCart(p.id, '标准款', 1)
-    await refreshCart()
-    notify(`已加入购物袋：${p.title}`, 'success')
-    reportBehaviorIfAllowed(p.id, p.category, 'ADD_CART')
-  } catch (e: any) {
-    notify(e.message || '加入购物袋失败', 'error')
-  }
+  if(pending.value)return
+  const v=generation
+  pending.value=p.id
+  try{
+    const fresh=await api.getProduct(p.id)
+    if(v!==generation)return
+    items.value=items.value.map(i=>i.id===fresh.id?fresh:i)
+    if(!stocked(fresh)){notify('库存已更新，当前商品暂不可购买','info');return}
+    buy.value=fresh
+  }catch(e:any){if(v===generation)notify(e.message||'获取规格失败，请重试','error')}
+  finally{if(v===generation)pending.value=0}
 }
 
 function handleCompare(p: Product) {
@@ -92,7 +101,7 @@ function onImgError(e: Event) {
 }
 
 onMounted(load)
-watch(() => session.me.id, load)
+watch(()=>session.me.id,()=>{items.value=[];buy.value=null;pending.value=0;category.value='all';keyword.value='';sort.value='latest';availableOnly.value=false;load()})
 </script>
 
 <template>
@@ -100,7 +109,7 @@ watch(() => session.me.id, load)
     <div class="page-head">
       <div>
         <h1>我的收藏</h1>
-        <p>集中管理已收藏的严选好物，一键加购或加入参数对比</p>
+        <p>集中管理已收藏的严选好物，选规格加购或加入参数对比</p>
       </div>
       <div class="head-ops">
         <router-link to="/history" class="btn btn-outline btn-sm">浏览足迹</router-link>
@@ -150,14 +159,20 @@ watch(() => session.me.id, load)
         </div>
       </div>
 
-      <div v-if="loading" class="card empty">正在同步收藏夹…</div>
+      <div class="fav-tools" v-if="items.length">
+        <span>已选出 <b>{{filtered.length}}</b> / {{items.length}} 件</span>
+        <label><input type="checkbox" v-model="availableOnly"> 仅看现货</label>
+        <select v-model="sort" aria-label="收藏排序"><option value="latest">最近收藏</option><option value="low">价格从低到高</option><option value="high">价格从高到低</option></select>
+      </div>
+      <div v-if="issue" class="card empty" role="alert">{{issue}}<button class="btn btn-outline" @click="load">重新加载</button></div>
+      <div v-else-if="loading" class="card empty">正在同步收藏夹…</div>
 
       <div v-else-if="filtered.length === 0" class="card empty">
         <span class="empty-ico"><Icon name="heart" :size="26" /></span>
         <h3>{{ items.length === 0 ? '收藏夹暂无商品' : '当前筛选下无匹配收藏' }}</h3>
         <p>{{ items.length === 0 ? '在商品卡片或详情页点击心形图标即可加入收藏' : '试试切换全部收藏或清空搜索词' }}</p>
         <router-link v-if="items.length === 0" to="/" class="btn btn-primary btn-sm">前往首页挑选</router-link>
-        <button v-else type="button" class="btn btn-outline btn-sm" @click="category = 'all'; keyword = ''">重置筛选</button>
+        <button v-else type="button" class="btn btn-outline btn-sm" @click="category = 'all'; keyword = '';availableOnly=false;sort='latest'">重置筛选</button>
       </div>
 
       <div v-else class="fav-grid">
@@ -185,11 +200,11 @@ watch(() => session.me.id, load)
               <button
                 type="button"
                 class="btn btn-primary btn-sm flex-1"
-                :disabled="p.status !== 'ON_SALE' || p.stock <= 0"
+                :disabled="!!pending||p.status !== 'ON_SALE' || p.stock <= 0"
                 @click="quickCart(p)"
               >
                 <Icon name="bag" :size="13" />
-                <span>{{ p.status !== 'ON_SALE' ? '已下架' : p.stock <= 0 ? '缺货' : '加入购物袋' }}</span>
+                <span>{{pending===p.id?'读取中…':p.status !== 'ON_SALE' ? '已下架' : p.stock <= 0 ? '缺货' : '加入购物袋' }}</span>
               </button>
               <button
                 type="button"
@@ -208,9 +223,14 @@ watch(() => session.me.id, load)
       </div>
     </template>
   </div>
+ <QuickBuy v-if="buy" :product="buy" @close="buy=null"/>
 </template>
 
 <style scoped>
+.fav-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;color:#625c56;font-size:14px;margin:16px 0}
+.fav-tools span{margin-right:auto}.fav-tools label{display:flex;align-items:center;gap:4px}.fav-tools input{accent-color:#b23223}
+.fav-tools select{padding:9px;border:1px solid #ddd6d1;border-radius:10px;color:var(--ink);background:#fff;font:inherit}
+@media(max-width:430px){.fav-tools{gap:8px;font-size:13px}.fav-tools select{max-width:118px}}
 .fav-page { padding-top: 22px; }
 .page-head {
   display: flex;

@@ -117,7 +117,7 @@ dialog button{border:0;min-height:28px;padding:3px 10px}
 <header><div class="wrap"><div class="logo" id="logo"></div><b>AdPulse</b><i class="divider"></i><span>项目测试中心</span><div class="grow"></div><a href="http://localhost:18280/ads/" target="_blank" rel="noopener">前往广告平台 ↗</a><button id="history" hidden>历史报告</button></div></header>
 <main class="wrap"><div id="warning" role="alert"></div>
 <div class="heading"><div><h1 id="title">项目健康检查</h1><p id="meta">连接本地测试服务…</p></div>
-<div class="row"><a class="button" id="export" hidden download>导出报告</a><button id="quick">快速检测</button><button class="primary" id="full">全面测试</button></div></div>
+<div class="row"><a class="button" id="v4report" href="/v4/index.html" target="_blank" rel="noopener">V4.0 验收总览</a><a class="button" id="multi" href="/multi/report.html" target="_blank" rel="noopener">多机与合作方</a><a class="button" id="export" hidden download>导出报告</a><button id="quick">快速检测</button><button class="primary" id="full">全面测试</button></div></div>
 <section class="box summary" id="summary" aria-live="polite"></section>
 <div class="services" id="services"></div>
 <nav class="tabs" id="tabs"><button data-id="details" class="active">检查明细</button><button data-id="gallery">页面预览</button><button data-id="changes" hidden>历史对比</button></nav>
@@ -156,7 +156,7 @@ function render(){
  $('export').hidden=r.running
  $('export').href=path('report.json')
  $('export').download='AdPulse-'+r.id+'.json'
- $('history').hidden=!!saved
+ $('v4report').hidden=$('multi').hidden=$('history').hidden=!!saved
  document.querySelector('[data-id="changes"]').hidden=!!saved
  const tone=fail?'#d74050':r.running?'#335eed':skip?'#d49433':'#11a584'
  const title=r.running?'检查中':fail?'发现问题':skip?'部分未测':'全部通过'

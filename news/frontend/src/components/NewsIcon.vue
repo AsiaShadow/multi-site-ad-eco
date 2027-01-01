@@ -24,6 +24,8 @@ defineProps<{
     | 'pause'
     | 'play'
     | 'lock'
+    | 'edit'
+    | 'send'
   size?: number
 }>()
 </script>
@@ -119,6 +121,14 @@ defineProps<{
     <template v-else-if="name === 'lock'">
       <rect x="5" y="11" width="14" height="9" rx="2" />
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </template>
+    <template v-else-if="name === 'edit'">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </template>
+    <template v-else-if="name === 'send'">
+      <path d="M22 2 11 13" />
+      <path d="m22 2-7 20-4-9-9-4 20-7Z" />
     </template>
   </svg>
 </template>
